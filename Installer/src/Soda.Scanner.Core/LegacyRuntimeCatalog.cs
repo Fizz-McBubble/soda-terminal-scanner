@@ -62,6 +62,12 @@ public static class LegacyRuntimeCatalog
     public const string Delivered129Version = "soda-scanner-zzz-next-ppocrv6-18-rc8-25-local-20261027";
     public static IReadOnlyList<RuntimeFile> Delivered129Files { get; } = Load("runtime-files-1.2.9.json");
 
+    public const string Published131Version = "soda-scanner-zzz-next-ppocrv6-18-rc8-26-local-20261027";
+    public static IReadOnlyList<RuntimeFile> Published131Files { get; } = Load("runtime-files-1.3.1.json");
+
+    public const string Published132Version = "soda-scanner-zzz-next-ppocrv6-18-rc8-27-local-20261128";
+    public static IReadOnlyList<RuntimeFile> Published132Files { get; } = Load("runtime-files-1.3.2.json");
+
     public static IReadOnlyList<HistoricalRuntimePackage> Packages { get; } = new List<HistoricalRuntimePackage>
     {
         new("soda-scanner-zzz-next-ppocrv6-18-rc8-3", "soda-scanner-runtime-18-rc8-3-win-x64.zip", 142107129L, "722370a83ba93a9618d56c471e87c49d5a7ee8d75bd54e50e82f3f4f19efacc2", Published100Files),
@@ -87,6 +93,8 @@ public static class LegacyRuntimeCatalog
         new(Delivered127Version, "soda-scanner-runtime-18-rc8-23-local-20261026-win-x64.zip", 131774786L, "b586f83f1fcf703694d540aca371134e441c8ba231392ee03e9f1b490a54c308", Delivered127Files),
         new(Delivered128Version, "soda-scanner-runtime-18-rc8-24-local-20261026-win-x64.zip", 131775243L, "d32b3347924902b7d825eb781bbf7424e5c878125c0ced96f211d6744b90de3b", Delivered128Files),
         new(Delivered129Version, "soda-scanner-runtime-18-rc8-25-local-20261027-win-x64.zip", 131775944L, "2b91b4011103d3438ed74b8a4429c4cffd5ba0f7524bd5acbdab8e21e0030cba", Delivered129Files),
+        new(Published131Version, "soda-scanner-runtime-18-rc8-26-local-20261027-win-x64.zip", 131775890L, "ddbca8ede47d8928f7c398ae31c00b0e1c1d42cf75243c7c9e5f2d46bd096a87", Published131Files),
+        new(Published132Version, "soda-scanner-runtime-18-rc8-27-local-20261128-win-x64.zip", 131790959L, "83f48afe376d6aea5e1fffc696a9f96c4710fe5a4369dc509489866a5d568c93", Published132Files),
     };
 
     public static IReadOnlyList<HistoricalRuntimePackage> AllPackages { get; } = Packages

@@ -439,6 +439,42 @@
       "sourcePage": "https://wiki.biligame.com/zzz/%E5%9B%9A%E5%BE%92%E6%89%8B%E8%AE%B0",
       "minRarity": "B",
       "maxRarity": "S"
+    },
+    {
+      "name": "星之碑",
+      "stableId": "set-34300",
+      "status": "candidate",
+      "version": "3.4",
+      "aliases": [
+        "星之碑",
+        "Monument of the Star",
+        "MonumentOfTheStar"
+      ],
+      "sourceRefs": [
+        "nanoka-3.4-equipment-34300#sha256=31c45c0a52d03130f4a6850f9697e9f27a441d8989b4c7cb85b820b8708a7ed2"
+      ],
+      "wikiListOrder": 31,
+      "sourcePage": "https://static.nanoka.cc/zzz/3.4/zh/equipment/34300.json",
+      "minRarity": "B",
+      "maxRarity": "S"
+    },
+    {
+      "name": "赤翼夜曲",
+      "stableId": "set-34400",
+      "status": "candidate",
+      "version": "3.4",
+      "aliases": [
+        "赤翼夜曲",
+        "Bloodwing Nocturne",
+        "BloodwingNocturne"
+      ],
+      "sourceRefs": [
+        "nanoka-3.4-equipment-34400#sha256=bf12d0b3a985421fc43ffed57fc8243b4115f22d1b5761e2b31dd9fc58279106"
+      ],
+      "wikiListOrder": 32,
+      "sourcePage": "https://static.nanoka.cc/zzz/3.4/zh/equipment/34400.json",
+      "minRarity": "B",
+      "maxRarity": "S"
     }
   ],
   "extraNameCandidates": [

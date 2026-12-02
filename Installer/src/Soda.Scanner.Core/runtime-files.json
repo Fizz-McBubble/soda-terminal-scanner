@@ -6,8 +6,8 @@
   },
   {
     "path": "helper\\ZZZ-Scanner-Helper.exe",
-    "size": 8376832,
-    "sha256": "ebc58b44197d54f03d39adee2ba18ab97c517c101913e0c8548b84a66086457f"
+    "size": 8404992,
+    "sha256": "21f6ee183d7303e13f1c4a8180eecd2a750ed4d50d13f524fc25debaed90858f"
   },
   {
     "path": "LICENSE-ZZZ-Scanner.Next-MIT.txt",
@@ -26,8 +26,8 @@
   },
   {
     "path": "native\\Data\\drive_discs.json",
-    "size": 12710,
-    "sha256": "b4bae0f9b15c1f8b70cb2906c39051d50088da67a0677471f182e5694b0a9d71"
+    "size": 13768,
+    "sha256": "42ab9bf3c8898c61d694a49e270505034f9729a57ac58beedd2efc700e5ebcce"
   },
   {
     "path": "native\\Data\\scan_profiles.json",
@@ -41,8 +41,8 @@
   },
   {
     "path": "native\\Data\\soda-drive-disc-data.v1.json",
-    "size": 19694,
-    "sha256": "b6223ee0ebfa1aebc517194b54c1c695e463098165ed72cedbc0ba4557953d59"
+    "size": 22184,
+    "sha256": "92dd1729a6aea3b77bdaa36eeeda76302736551effda3bf73e34b1f936b0e310"
   },
   {
     "path": "native\\Data\\stat_rules.json",
@@ -51,8 +51,8 @@
   },
   {
     "path": "native\\ZZZ-Scanner.Next.Soda.exe",
-    "size": 72600913,
-    "sha256": "4daf1c0c3ae5123cbc799bb56178bd18e565e89db03248b9c8448e0879912b46"
+    "size": 72600901,
+    "sha256": "5f8b8bbd51a47f68213d718c593390cd3315deb97cbc1ad964f1e9ab89a545e5"
   },
   {
     "path": "notices\\DotNet-8-LICENSE.txt",
@@ -202,6 +202,6 @@
   {
     "path": "scanner-runtime.json",
     "size": 7774,
-    "sha256": "0bbc01b7a5091d68e02e1fe09656aaa51cc0b33f51cba38c1b70eede2666bd89"
+    "sha256": "b79f3e2dab86af639887cef1b36b28954901bc7bec1acb1aa60e5caf330c3eaf"
   }
 ]
