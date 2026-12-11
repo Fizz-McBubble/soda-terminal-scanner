@@ -55,7 +55,11 @@ internal static class InstallerFeedback
         Stages.Contains(stage) ? stage : "failed", Codes.Contains(code) ? code : "installer_local_operation_failed",
         Math.Clamp(elapsedMs, 0, 3600000), []);
     internal static string Serialize(InstallerFeedbackReport report) => JsonSerializer.Serialize(report);
-    internal static string LaunchUrl(InstallerFeedbackReport report) => FeedbackPage + Uri.EscapeDataString(Serialize(report));
+    internal static string LaunchUrl(InstallerFeedbackReport report)
+    {
+        var page = NativeUi.IsEnglish ? FeedbackPage.Insert(FeedbackPage.Length - 1, "?lang=en") : FeedbackPage;
+        return page + Uri.EscapeDataString(Serialize(report));
+    }
     internal static bool OpenBrowser(string url)
     {
         try { using var browser = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); return true; }

@@ -8,6 +8,7 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        args = NativeUi.Configure(args, args.Contains("--test-mode", StringComparer.OrdinalIgnoreCase));
         ApplicationConfiguration.Initialize();
 
         var silent = false;
@@ -90,7 +91,7 @@ static class Program
         catch (Exception ex)
         {
             Console.Error.WriteLine(ex.Message);
-            if (!silent && renderPreview == null) MessageBox.Show("安装目录不可用，请检查后重试。", "画面扫描", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (!silent && renderPreview == null) MessageBox.Show(NativeUi.Text("安装目录不可用，请检查后重试。", "The installation folder is unavailable. Check it and try again."), NativeUi.Text("画面扫描", "Screen Scan"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 2;
         }
 

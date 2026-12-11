@@ -27,6 +27,20 @@ internal static class InstallerFeedbackTests
             var url = InstallerFeedback.LaunchUrl(report);
             Check(url.StartsWith(InstallerFeedback.FeedbackPage, StringComparison.Ordinal), "fixed_website_fragment");
             Check(Uri.UnescapeDataString(url[(url.IndexOf('#') + 1)..]) == InstallerFeedback.Serialize(report), "fragment_roundtrip_no_query");
+            var previousLocale = Environment.GetEnvironmentVariable("SODA_NATIVE_UI_LANGUAGE");
+            try
+            {
+                var forwarded = NativeUi.Configure(["--lang", "en", "--test-mode"]);
+                var englishUrl = new Uri(InstallerFeedback.LaunchUrl(report));
+                Check(forwarded.SequenceEqual(new[] { "--test-mode" }) && englishUrl.Query == "?lang=en", "native_english_feedback_uses_web_locale");
+                Check(Uri.UnescapeDataString(englishUrl.Fragment[1..]) == InstallerFeedback.Serialize(report), "native_english_feedback_keeps_exact_json");
+                Check(ProcessHelper.WorkspaceStartInfo(ScannerConstants.DefaultPublicOrigin).FileName.EndsWith("/system/scanner?lang=en", StringComparison.Ordinal), "english_workspace_preserves_selected_language");
+            }
+            finally
+            {
+                NativeUi.Configure(["--lang", "zh-CN"]);
+                Environment.SetEnvironmentVariable("SODA_NATIVE_UI_LANGUAGE", previousLocale);
+            }
             Check(InstallerDiagnostics.Save(root, report), "safe_local_diagnostic_saved");
             using (var parsed = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "installer-diagnostics", "latest.json"))))
             {
@@ -55,6 +69,37 @@ internal static class InstallerFeedbackTests
             {
                 try
                 {
+                    var originalLocale = Environment.GetEnvironmentVariable("SODA_NATIVE_UI_LANGUAGE");
+                    try
+                    {
+                        NativeUi.Configure(["--lang", "en"]);
+                        string? copiedEnglish = null;
+                        var englishRoot = Path.Combine(uiRoot, "english");
+                        using var englishForm = new InstallerForm(englishRoot, ScannerConstants.DefaultPublicOrigin,
+                            true, true, null, false,
+                            testUninstall: () => Task.FromResult(new UninstallResult { Success = true, Message = "Uninstalled. Scan results were kept." }),
+                            testConfirmUninstall: () => true,
+                            testOpenFeedback: _ => false,
+                            testCopyFeedback: url => { copiedEnglish = url; return true; });
+                        englishForm.ShowInTaskbar = false; englishForm.StartPosition = FormStartPosition.Manual;
+                        englishForm.Location = new Point(-32000, -32000); englishForm.Opacity = 0; englishForm.Show();
+                        Check(englishForm.Text == "Soda Terminal · Screen Scan" && Button(englishForm, "Install")?.Visible == true, "native_english_screen_scan_setup_controls");
+                        Capture(englishForm, Path.Combine(root, "screen-scan-en-setup.png"));
+                        englishForm.ApplyRenderFixture("error");
+                        Capture(englishForm, Path.Combine(root, "screen-scan-en-error.png"));
+                        Button(englishForm, "Installation feedback")!.PerformClick();
+                        Check(copiedEnglish is not null && new Uri(copiedEnglish).Query == "?lang=en", "english_native_feedback_button_copies_locale_link");
+                        englishForm.ApplyRenderFixture("repair");
+                        Button(englishForm, "Uninstall")!.PerformClick();
+                        Pump(() => Button(englishForm, "Done")?.Enabled == true);
+                        Capture(englishForm, Path.Combine(root, "screen-scan-en-uninstall.png"));
+                        Check(!Button(englishForm, "Uninstall")!.Visible, "english_native_uninstall_completion_controls");
+                    }
+                    finally
+                    {
+                        NativeUi.Configure(["--lang", "zh-CN"]);
+                        Environment.SetEnvironmentVariable("SODA_NATIVE_UI_LANGUAGE", originalLocale);
+                    }
                     foreach (var (scale, priorInstallation) in new[] { (1f, false), (1.5f, false), (2f, false), (2f, true) })
                     {
                         var scenario = Path.Combine(uiRoot, "feedback-" + scale.ToString(System.Globalization.CultureInfo.InvariantCulture) + "-" + priorInstallation);
@@ -120,6 +165,12 @@ internal static class InstallerFeedbackTests
             File.WriteAllText(Path.Combine(root, "installer-feedback-tests.json"), JsonSerializer.Serialize(new { exitCode = 1, passed = checks.Count, checks, error = error.ToString() }));
             Console.Error.WriteLine(error); return 1;
         }
+    }
+    private static void Capture(Form form, string path)
+    {
+        using var bitmap = new Bitmap(form.Width, form.Height);
+        form.DrawToBitmap(bitmap, new Rectangle(Point.Empty, form.Size));
+        bitmap.Save(path);
     }
     private static Button? Button(Form form, string text) => form.Controls.OfType<Button>().SingleOrDefault(button => button.Text == text);
     private static void Pump(Func<bool> condition)

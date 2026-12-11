@@ -14,6 +14,13 @@ if ([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($OutputRoot)) -cne 'F:\' -or (
 $source = Join-Path $PSScriptRoot '..'
 $checks = [Collections.Generic.List[string]]::new()
 function Test([string]$Name, [scriptblock]$Action) { & $Action; $checks.Add($Name); Write-Output "PASS $Name" }
+# The published catalogs predate Git's LF checkout rule. Ignore only CRLF
+# representation; keep every UTF-8 character, including any leading BOM.
+function HistoricalCatalogSha256([string]$Path) {
+    $encoding = [Text.UTF8Encoding]::new($false, $true)
+    $canonical = $encoding.GetString([IO.File]::ReadAllBytes($Path)).Replace(([string][char]13 + [char]10), [string][char]10)
+    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($encoding.GetBytes($canonical))).ToLowerInvariant()
+}
 function Refuses([scriptblock]$Action, [string]$Prefix) {
     $refused = $false
     try { & $Action } catch { if (-not $_.Exception.Message.StartsWith($Prefix)) { throw }; $refused = $true }
@@ -31,14 +38,14 @@ try {
         [IO.File]::WriteAllText($props, '<Project><PropertyGroup><Version>10.0.0</Version><AssemblyVersion>10.0.0.0</AssemblyVersion><FileVersion>10.0.0.0</FileVersion></PropertyGroup></Project>')
         Assert-InstallerSourceVersion $props '10.0.0'
     }
-    Test 'delivered 124 catalog is byte exact and remains distinct from 123' {
+    Test 'delivered 124 catalog keeps the exact UTF-8 content and remains distinct from 123' {
         $history = Join-Path $source 'src/Soda.Scanner.Core/runtime-files-1.2.4.json'
-        if ((Get-FileHash -LiteralPath $history -Algorithm SHA256).Hash.ToLowerInvariant() -cne '67948c905e667289718ca223e995e04b05b83bd04382671caf1fd6f0a02d4892') { throw '124_catalog_not_byte_exact' }
-        if ((Get-FileHash -LiteralPath (Join-Path $source 'src/Soda.Scanner.Core/runtime-files-1.2.3.json') -Algorithm SHA256).Hash.ToLowerInvariant() -cne '3a3c8f63b6f3e8e92ae71aa638eac2cf71c9098ab228987c60a5a630ca71c6cc') { throw '123_catalog_not_byte_exact' }
+        if ((HistoricalCatalogSha256 $history) -cne '57c1c3c2b859c1e2123841027429be232da5d10e6be3864726f9c5ecf3a7913f') { throw '124_catalog_not_byte_exact' }
+        if ((HistoricalCatalogSha256 (Join-Path $source 'src/Soda.Scanner.Core/runtime-files-1.2.3.json')) -cne '3a3c8f63b6f3e8e92ae71aa638eac2cf71c9098ab228987c60a5a630ca71c6cc') { throw '123_catalog_not_byte_exact' }
     }
-    Test 'delivered 125 catalog is byte exact' {
+    Test 'delivered 125 catalog keeps the exact UTF-8 content' {
         $history = Join-Path $source 'src/Soda.Scanner.Core/runtime-files-1.2.5.json'
-        if ((Get-FileHash -LiteralPath $history -Algorithm SHA256).Hash.ToLowerInvariant() -cne '47cb46b99e85069f80daa77359a84fbf9d3bf315d2911f1f3e0c9793703a8a89') { throw '125_catalog_not_byte_exact' }
+        if ((HistoricalCatalogSha256 $history) -cne '851ae4a4ce813ac3e7f807d958e4136b8d321f0f411a0e9722489eb801b7a460') { throw '125_catalog_not_byte_exact' }
     }
     Test 'real current inner and stub align' {
         Assert-InstallerFileVersion (Join-Path $BuildRoot 'Soda-Scanner-Setup-inner.exe') $version

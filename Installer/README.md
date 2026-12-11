@@ -1,5 +1,9 @@
 # 画面扫描安装程序
 
+## Setup 1.3.4
+
+Windows setup, uninstall and Helper startup diagnostics support Simplified Chinese and English. The Windows display language sets the default. Prepend `--lang en` or `--lang zh-CN` to override it for this launch. Setup 1.3.4 uses Helper 2.4.6 and runtime RC8.29 (Soda fork r44, PP-OCRv6). Setup compares the previous 1.3.3 installer and runtime against their published hashes before treating their files as owned.
+
 开始菜单中的「Soda Terminal · 画面扫描」启动后台助手并打开扫描工作区；助手不显示独立窗口。安装完成默认关闭安装窗口，返回原网页后连接，不再自动打开第二个网页。已运行的助手按成功处理，不把重复启动误报为无法打开。旧的静默协议快捷入口仅在归属完全匹配时迁移；安装失败恢复原入口，用户修改的入口继续保留。
 
 发布入口为 `Soda-Scanner-Setup.exe`（Windows x64），当前安装器 1.2.3、Helper 2.3.20、锁定 1.0.49 Soda fork r37，运行组件 RC8.19。具体下载大小与 SHA256 以网页发行清单和对应 GitHub Release 为准。玩家下载并打开 EXE 后，首次安装自动准备组件并启动画面扫描，无需再点击“开始安装”。窗口展示准备、安装与完成进度，安装事务执行期间不能关闭；失败后可手动重试。已有安装、残留文件或协议/卸载登记时保留修复和卸载入口，不自动覆盖。也可从 Windows“已安装的应用”卸载。当前安装器可一次卸载全部已交付旧版中大小/SHA匹配的程序组件，无需先升级或逐版卸载；卸载保留扫描结果、日志、未知文件和用户替换的文件。

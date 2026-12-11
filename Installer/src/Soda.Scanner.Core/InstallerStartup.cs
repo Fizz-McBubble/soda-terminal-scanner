@@ -11,6 +11,7 @@ public static class InstallerStartup
             return productIdentity!.Values["DisplayVersion"].Value as string;
         var pointer = PointerStore.ReadValidated(Path.Combine(root, "active.json"), root);
         if (pointer?.Version == ScannerConstants.LockedRuntimeVersion) return ScannerConstants.DisplayVersion;
+        if (pointer?.Version == LegacyRuntimeCatalog.Published133Version) return "1.3.3";
         if (pointer?.Version == LegacyRuntimeCatalog.Published132Version) return "1.3.2";
         if (pointer?.Version == LegacyRuntimeCatalog.Published131Version) return "1.3.1";
         if (pointer?.Version == LegacyRuntimeCatalog.Delivered129Version) return "1.2.9";

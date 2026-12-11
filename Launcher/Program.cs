@@ -16,7 +16,7 @@ namespace ZZZScannerHelper;
 internal static partial class Program
 {
     private const string ServiceName = "soda-terminal-scanner-helper";
-    internal const string HelperVersion = "2.3.20";
+    internal const string HelperVersion = "2.4.6";
     internal const int ProtocolVersion = 5;
     private const int HelperPort = 43127;
     private const string ProtocolName = SodaProtocolRegistration.Scheme;
@@ -34,6 +34,7 @@ internal static partial class Program
     {
         try
         {
+            args = NativeUi.Configure(args);
             args = EnableDiagnosticConsole(args);
             var lifecycle = await HelperInstallationManager.PrepareAsync(args);
             if (lifecycle.Exit) return 0;
@@ -100,15 +101,17 @@ internal static partial class Program
 
     private static void OpenWorkspace(string origin) => Process.Start(new ProcessStartInfo
     {
-        FileName = origin + "/system/scanner", UseShellExecute = true
+        FileName = origin + "/system/scanner" + (NativeUi.IsEnglish ? "?lang=en" : ""), UseShellExecute = true
     });
 
     private static void ShowStartupError(HelperErrorMessage error)
     {
-        var text = $"{error.Message}\n\n处理方法：{error.Remedy}\n诊断编号：{error.DiagnosticId}\n日志：{HelperLog.DirectoryPath}";
+        var (title, text) = NativeUi.IsEnglish
+            ? HelperStartupEnglish.Present(error, HelperLog.DirectoryPath)
+            : (error.Title, $"{error.Message}\n\n处理方法：{error.Remedy}\n诊断编号：{error.DiagnosticId}\n日志：{HelperLog.DirectoryPath}");
         try
         {
-            MessageBox(IntPtr.Zero, text, error.Title, 0x10);
+            MessageBox(IntPtr.Zero, text, title, 0x10);
         }
         catch
         {

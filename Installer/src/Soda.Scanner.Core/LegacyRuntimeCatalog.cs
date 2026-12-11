@@ -68,6 +68,9 @@ public static class LegacyRuntimeCatalog
     public const string Published132Version = "soda-scanner-zzz-next-ppocrv6-18-rc8-27-local-20261128";
     public static IReadOnlyList<RuntimeFile> Published132Files { get; } = Load("runtime-files-1.3.2.json");
 
+    public const string Published133Version = "soda-scanner-zzz-next-ppocrv6-18-rc8-28-local-20261202";
+    public static IReadOnlyList<RuntimeFile> Published133Files { get; } = Load("runtime-files-1.3.3.json");
+
     public static IReadOnlyList<HistoricalRuntimePackage> Packages { get; } = new List<HistoricalRuntimePackage>
     {
         new("soda-scanner-zzz-next-ppocrv6-18-rc8-3", "soda-scanner-runtime-18-rc8-3-win-x64.zip", 142107129L, "722370a83ba93a9618d56c471e87c49d5a7ee8d75bd54e50e82f3f4f19efacc2", Published100Files),
@@ -95,6 +98,7 @@ public static class LegacyRuntimeCatalog
         new(Delivered129Version, "soda-scanner-runtime-18-rc8-25-local-20261027-win-x64.zip", 131775944L, "2b91b4011103d3438ed74b8a4429c4cffd5ba0f7524bd5acbdab8e21e0030cba", Delivered129Files),
         new(Published131Version, "soda-scanner-runtime-18-rc8-26-local-20261027-win-x64.zip", 131775890L, "ddbca8ede47d8928f7c398ae31c00b0e1c1d42cf75243c7c9e5f2d46bd096a87", Published131Files),
         new(Published132Version, "soda-scanner-runtime-18-rc8-27-local-20261128-win-x64.zip", 131790959L, "83f48afe376d6aea5e1fffc696a9f96c4710fe5a4369dc509489866a5d568c93", Published132Files),
+        new(Published133Version, "soda-scanner-runtime-18-rc8-28-local-20261202-win-x64.zip", 131791574L, "b15aaaf74e37ad27490055b4ba3b6a5b325098891f71d47a3cb4dc9dbb6f2de4", Published133Files),
     };
 
     public static IReadOnlyList<HistoricalRuntimePackage> AllPackages { get; } = Packages

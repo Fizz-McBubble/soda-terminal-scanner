@@ -7,7 +7,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>ZZZ-Scanner-Helper</AssemblyName>
     <RootNamespace>ZZZScannerHelper</RootNamespace>
-    <Version>2.3.20</Version>
+    <Version>2.4.6</Version>
+    <AssemblyVersion>$(Version).0</AssemblyVersion>
+    <FileVersion>$(Version).0</FileVersion>
     <!-- Publishing outside the source tree must not make historical local obj/bin outputs compile inputs. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
   </PropertyGroup>
@@ -20,6 +22,21 @@
     <IlcOptimizationPreference>Size</IlcOptimizationPreference>
   </PropertyGroup>
 
+  <!-- HTTP /identity and takeover compare Program.HelperVersion; PE metadata alone
+       cannot prove their version. Fail every compile/publish on a stale declaration. -->
+  <Target Name="ValidateHelperVersionContract" BeforeTargets="CoreCompile">
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(Version)', '^(0|[1-9][0-9]*)\.[0-9]\.[0-9]$'))"
+           Text="helper_decimal_version_invalid: major must be canonical nonnegative integer; minor/patch must be 0..9." />
+    <Error Condition="'$(AssemblyVersion)' != '$(Version).0' Or '$(FileVersion)' != '$(Version).0'"
+           Text="helper_assembly_file_version_mismatch: AssemblyVersion and FileVersion must equal Version.0." />
+    <PropertyGroup>
+      <_HelperProgramSource>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/Program.cs'))</_HelperProgramSource>
+      <_HelperVersionPattern>internal\s+const\s+string\s+HelperVersion\s*=\s*&quot;$([System.Text.RegularExpressions.Regex]::Escape('$(Version)'))&quot;\s*;</_HelperVersionPattern>
+    </PropertyGroup>
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(_HelperProgramSource)', '$(_HelperVersionPattern)'))"
+           Text="helper_source_version_mismatch: Program.HelperVersion must match project Version $(Version)." />
+  </Target>
+
   <Target Name="PruneHelperPublishSymbols" AfterTargets="Publish">
     <ItemGroup>
       <_HelperPublishSymbols Include="$(PublishDir)*.pdb" />
@@ -28,7 +45,7 @@
   </Target>
 
   <ItemGroup>
-    <EmbeddedResource Include="scanFeedback.contract.json" LogicalName="ZZZScannerHelper.ScanFeedbackContract.json" />
+    <EmbeddedResource Include="Resources\scanFeedback.contract.json" LogicalName="ZZZScannerHelper.ScanFeedbackContract.json" />
     <Compile Include="..\Interop\NativeMethods.cs" Link="Interop\NativeMethods.cs" />
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
       <_Parameter1>ZZZ-Scanner.Next.RegressionTests</_Parameter1>

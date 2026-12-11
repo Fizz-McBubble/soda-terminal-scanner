@@ -116,7 +116,7 @@ public static class ProcessHelper
     {
         if (!ScannerConstants.AllowedOrigins.Contains(origin, StringComparer.Ordinal))
             throw new InvalidOperationException("scanner_public_origin_invalid");
-        return new ProcessStartInfo(origin + "/system/scanner") { UseShellExecute = true };
+        return new ProcessStartInfo(origin + "/system/scanner" + (NativeUi.IsEnglish ? "?lang=en" : "")) { UseShellExecute = true };
     }
     public static bool OpenWorkspace(string origin, bool testMode = false)
     {

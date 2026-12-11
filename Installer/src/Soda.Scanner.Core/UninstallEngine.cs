@@ -19,7 +19,7 @@ public static class UninstallEngine
         // catalog match: delivered versions can contain identical component bytes.
         AssertActiveRuntimeOwnership(root, expectedUninstallerHash);
         var result = new UninstallResult();
-        statusCallback?.Invoke("正在卸载…");
+        statusCallback?.Invoke(NativeUi.Text("正在卸载…", "Uninstalling…"));
         ProcessHelper.TerminateManagedComponents(root, testMode);
         foreach (var pkg in LegacyRuntimeCatalog.AllPackages)
         {
@@ -109,7 +109,7 @@ public static class UninstallEngine
         RegistryHelper.UnregisterUninstallEntry(root, testMode);
         PruneEmpty(root);
         result.Success = true;
-        result.Message = "已卸载，扫描结果已保留。";
+        result.Message = NativeUi.Text("已卸载，扫描结果已保留。", "Uninstalled. Scan results were kept.");
         return result;
 
         bool IsKnownUninstaller(string path, string? expectedHash)

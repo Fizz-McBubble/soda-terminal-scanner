@@ -177,8 +177,8 @@ internal static partial class HelperInstallationManager
         {
             return true;
         }
-        const string message = "扫描助手将安装到当前用户的固定目录，并在安装完成后删除本次下载的引导文件。以后更新会在固定目录内自动完成。\n\n是否继续？";
-        return MessageBox(IntPtr.Zero, message, "安装 ZZZ Scanner Helper", 0x24) == 6;
+        var message = NativeUi.Text("扫描助手将安装到当前用户的固定目录，并在安装完成后删除本次下载的引导文件。以后更新会在固定目录内自动完成。\n\n是否继续？", "The Scanner Helper will be installed for your Windows user. Setup removes this downloaded launcher after installation. Future updates take place in the installed folder.\n\nContinue?");
+        return MessageBox(IntPtr.Zero, message, NativeUi.Text("安装 ZZZ Scanner Helper", "Install ZZZ Scanner Helper"), 0x24) == 6;
     }
 
     private static async Task<ExistingHelperProbe> ProbeExistingHelperAsync()
@@ -224,7 +224,7 @@ internal static partial class HelperInstallationManager
             ? new HelperTakeoverSelection(matches[0], "")
             : new HelperTakeoverSelection(
                 null,
-                matches.Count == 0 ? "未找到与服务版本匹配的 Helper 进程。" : "检测到多个与服务版本匹配的 Helper 进程。");
+                matches.Count == 0 ? NativeUi.Text("未找到与服务版本匹配的 Helper 进程。", "No Helper process matched the running service version.") : NativeUi.Text("检测到多个与服务版本匹配的 Helper 进程。", "More than one Helper process matched the running service version."));
     }
 
     private static List<HelperProcessCandidate> DiscoverHelperProcesses(string currentProcessPath)
@@ -277,8 +277,8 @@ internal static partial class HelperInstallationManager
         {
             return false;
         }
-        var message = $"检测到正在运行的旧版扫描助手 {version}：\n{path}\n\n继续后将关闭旧版、安装到固定目录并启动新版。是否继续？";
-        return MessageBox(IntPtr.Zero, message, "更新 ZZZ Scanner Helper", 0x24) == 6;
+        var message = NativeUi.Text($"检测到正在运行的旧版扫描助手 {version}：\n{path}\n\n继续后将关闭旧版、安装到固定目录并启动新版。是否继续？", $"Scanner Helper {version} is running:\n{path}\n\nContinuing closes the older Helper and starts the new installed version. Continue?");
+        return MessageBox(IntPtr.Zero, message, NativeUi.Text("更新 ZZZ Scanner Helper", "Update ZZZ Scanner Helper"), 0x24) == 6;
     }
 
     private static async Task<bool> StopExistingHelperAsync(int processId)
@@ -316,34 +316,34 @@ internal static partial class HelperInstallationManager
     private static void ShowUnsafePortWarning(ExistingHelperProbe helper)
     {
         if (!Environment.UserInteractive) return;
-        var identity = string.IsNullOrWhiteSpace(helper.Service) ? "无法识别" : helper.Service;
-        MessageBox(IntPtr.Zero, $"端口 43127 已被占用，但服务身份为“{identity}”。为避免结束错误进程，安装已停止。", "无法安全更新 Helper", 0x30);
+        var identity = string.IsNullOrWhiteSpace(helper.Service) ? NativeUi.Text("无法识别", "unrecognized") : helper.Service;
+        MessageBox(IntPtr.Zero, NativeUi.Text($"端口 43127 已被占用，但服务身份为“{identity}”。为避免结束错误进程，安装已停止。", $"Port 43127 is already in use by the service identified as '{identity}'. Setup stopped to avoid closing the wrong process."), NativeUi.Text("无法安全更新 Helper", "Could not safely update the Helper"), 0x30);
     }
 
     private static void ShowCurrentHelperRunning(string version)
     {
         if (!Environment.UserInteractive) return;
-        MessageBox(IntPtr.Zero, $"Helper {version} 已在运行，无需重复安装。", "ZZZ Scanner Helper", 0x40);
+        MessageBox(IntPtr.Zero, NativeUi.Text($"Helper {version} 已在运行，无需重复安装。", $"Helper {version} is already running. Reinstalling is unnecessary."), "ZZZ Scanner Helper", 0x40);
     }
 
     private static void ShowAmbiguousHelperWarning(string version, string reason)
     {
         if (!Environment.UserInteractive) return;
-        MessageBox(IntPtr.Zero, $"检测到 Helper {version}，但无法安全确定需要关闭的进程。\n{reason}\n请在任务管理器中关闭旧 Helper 后重试。", "无法自动接管旧 Helper", 0x30);
+        MessageBox(IntPtr.Zero, NativeUi.Text($"检测到 Helper {version}，但无法安全确定需要关闭的进程。\n{reason}\n请在任务管理器中关闭旧 Helper 后重试。", $"Helper {version} was detected, but the process to close could not be verified.\n{reason}\nClose the older Helper in Task Manager, then retry."), NativeUi.Text("无法自动接管旧 Helper", "Could not safely replace the older Helper"), 0x30);
     }
 
     private static void ShowTakeoverFailure(string version)
     {
         if (!Environment.UserInteractive) return;
-        MessageBox(IntPtr.Zero, $"无法关闭 Helper {version} 或端口未及时释放。请在任务管理器中关闭旧 Helper 后重试。", "Helper 更新未完成", 0x30);
+        MessageBox(IntPtr.Zero, NativeUi.Text($"无法关闭 Helper {version} 或端口未及时释放。请在任务管理器中关闭旧 Helper 后重试。", $"Helper {version} could not close or its port stayed busy. Close the older Helper in Task Manager and retry."), NativeUi.Text("Helper 更新未完成", "Helper update could not finish"), 0x30);
     }
 
     private static void ShowCrossRootTakeoverWarning(string existingPath, string managedPath)
     {
         if (!Environment.UserInteractive) return;
         MessageBox(IntPtr.Zero,
-            $"旧 Helper 位于另一安装目录：\n{existingPath}\n\n本次目标目录：\n{managedPath}\n\n为保护旧版和回退能力，已停止自动接管。请从旧安装目录执行同根升级。",
-            "无法跨目录接管 Helper", 0x30);
+            NativeUi.Text($"旧 Helper 位于另一安装目录：\n{existingPath}\n\n本次目标目录：\n{managedPath}\n\n为保护旧版和回退能力，已停止自动接管。请从旧安装目录执行同根升级。", $"The older Helper is installed in another folder:\n{existingPath}\n\nThe requested installation folder is:\n{managedPath}\n\nSetup stopped to preserve the previous version and rollback. Run the upgrade from the existing installation folder."),
+            NativeUi.Text("无法跨目录接管 Helper", "Could not replace a Helper in another folder"), 0x30);
     }
 
     private static async Task VerifySameFileAsync(string source, string destination)

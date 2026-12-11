@@ -19,6 +19,7 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        args = NativeUi.Configure(args);
         var silent = false;
         var testMode = false;
         var relocated = false;
@@ -56,7 +57,7 @@ static class Program
         {
             if (!silent)
             {
-                MessageBox(IntPtr.Zero, "安装目录不可用，请检查后重试。", "画面扫描", MB_OK | MB_ICONERROR);
+                MessageBox(IntPtr.Zero, NativeUi.Text("安装目录不可用，请检查后重试。", "The installation folder is unavailable. Check it and try again."), NativeUi.Text("画面扫描", "Screen Scan"), MB_OK | MB_ICONERROR);
             }
             Console.Error.WriteLine($"Root validation failed: {ex.Message}");
             return 2;
@@ -67,8 +68,8 @@ static class Program
         {
             var confirmResult = MessageBox(
                 IntPtr.Zero,
-                "卸载画面扫描？\n请先完成或取消正在进行的扫描。\n扫描结果和账户数据会保留。",
-                "卸载画面扫描",
+                NativeUi.Text("卸载画面扫描？\n请先完成或取消正在进行的扫描。\n扫描结果和账户数据会保留。", "Uninstall Screen Scan?\nFinish or cancel any active scan first.\nScan results and account data will be kept."),
+                NativeUi.Text("卸载画面扫描", "Uninstall Screen Scan"),
                 MB_YESNO | MB_ICONQUESTION);
 
             if (confirmResult != IDYES)
@@ -117,7 +118,7 @@ static class Program
             {
                 if (!silent)
                 {
-                    MessageBox(IntPtr.Zero, "卸载未完成，请先完成或取消扫描，关闭画面扫描后重试。仍失败请打开安装器重试卸载并反馈问题。", "卸载画面扫描", MB_OK | MB_ICONERROR);
+                    MessageBox(IntPtr.Zero, NativeUi.Text("卸载未完成，请先完成或取消扫描，关闭画面扫描后重试。仍失败请打开安装器重试卸载并反馈问题。", "Uninstall could not finish. Finish or cancel scanning, close Screen Scan and retry. Open the setup app to retry and send feedback if the issue continues."), NativeUi.Text("卸载画面扫描", "Uninstall Screen Scan"), MB_OK | MB_ICONERROR);
                 }
                 Console.Error.WriteLine($"Failed to start relocated uninstaller: {ex.Message}");
                 return 2;
@@ -134,7 +135,7 @@ static class Program
                 {
                     if (!silent)
                     {
-                        MessageBox(IntPtr.Zero, "等待原卸载程序退出超时，卸载未完成。请关闭所有相关程序后重试。", "卸载画面扫描", MB_OK | MB_ICONERROR);
+                        MessageBox(IntPtr.Zero, NativeUi.Text("等待原卸载程序退出超时，卸载未完成。请关闭所有相关程序后重试。", "The original uninstaller did not exit in time. Close the related programs before retrying the uninstall."), NativeUi.Text("卸载画面扫描", "Uninstall Screen Scan"), MB_OK | MB_ICONERROR);
                     }
                     Console.Error.WriteLine("uninstaller_parent_busy");
                     return 2;
@@ -159,7 +160,7 @@ static class Program
 
             if (!silent)
             {
-                MessageBox(IntPtr.Zero, result.Message, "卸载完成", MB_OK | MB_ICONINFORMATION);
+                MessageBox(IntPtr.Zero, result.Message, NativeUi.Text("卸载完成", "Uninstall complete"), MB_OK | MB_ICONINFORMATION);
             }
             Console.WriteLine(result.Message);
             return 0;
@@ -168,7 +169,7 @@ static class Program
         {
             if (!silent)
             {
-                MessageBox(IntPtr.Zero, "卸载未完成，请先完成或取消扫描，关闭画面扫描后重试。仍失败请打开安装器重试卸载并反馈问题。", "卸载画面扫描", MB_OK | MB_ICONERROR);
+                MessageBox(IntPtr.Zero, NativeUi.Text("卸载未完成，请先完成或取消扫描，关闭画面扫描后重试。仍失败请打开安装器重试卸载并反馈问题。", "Uninstall could not finish. Finish or cancel scanning, close Screen Scan and retry. Open the setup app to retry and send feedback if the issue continues."), NativeUi.Text("卸载画面扫描", "Uninstall Screen Scan"), MB_OK | MB_ICONERROR);
             }
             Console.Error.WriteLine($"Uninstall error: {ex.Message}");
             return 2;

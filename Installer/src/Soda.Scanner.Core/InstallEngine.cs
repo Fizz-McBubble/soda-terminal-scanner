@@ -43,7 +43,7 @@ public static class InstallEngine
         using var transaction = new FileTransaction(root, work);
         try
         {
-            progressCallback?.Invoke("正在准备安装…", 5);
+            progressCallback?.Invoke(NativeUi.Text("正在准备安装…", "Preparing installation…"), 5);
             Phase("payload_verify");
             var archive = FileSystemSafety.SafePath(work, ScannerConstants.LockedAssetName);
             using (var input = offlineArchiveStreamProvider())
@@ -53,9 +53,9 @@ public static class InstallEngine
                 throw new InvalidOperationException("runtime_asset_identity_mismatch");
             var stagedRuntime = FileSystemSafety.SafePath(work, "runtime");
             Phase("extract");
-            ZipSecurity.ExtractSafe(archive, stagedRuntime, (done, total) => progressCallback?.Invoke("正在展开扫描组件…", 10 + (int)(done * 50 / total)));
+            ZipSecurity.ExtractSafe(archive, stagedRuntime, (done, total) => progressCallback?.Invoke(NativeUi.Text("正在展开扫描组件…", "Extracting scanner components…"), 10 + (int)(done * 50 / total)));
             Phase("verify");
-            progressCallback?.Invoke("正在校验扫描组件…", 62);
+            progressCallback?.Invoke(NativeUi.Text("正在校验扫描组件…", "Verifying scanner components…"), 62);
             RuntimeCatalog.StageSupplement(work, stagedRuntime);
             RuntimeCatalog.Verify(stagedRuntime);
             if (!testMode) ProbeRuntime(stagedRuntime);
@@ -75,7 +75,7 @@ public static class InstallEngine
             {
                 transaction.Copy(FileSystemSafety.SafePath(stagedRuntime, entry.Path), FileSystemSafety.SafePath(versionRoot, entry.Path), preserveReplaced: true);
                 installedBytes += entry.Size;
-                progressCallback?.Invoke("正在安装扫描组件…", 68 + (int)(installedBytes * 18 / totalBytes));
+                progressCallback?.Invoke(NativeUi.Text("正在安装扫描组件…", "Installing scanner components…"), 68 + (int)(installedBytes * 18 / totalBytes));
             }
             foreach (var entry in RuntimeCatalog.Files.Where(entry => entry.Path.StartsWith("helper\\", StringComparison.Ordinal)))
                 transaction.Copy(FileSystemSafety.SafePath(stagedRuntime, entry.Path), FileSystemSafety.SafePath(root, entry.Path), preserveReplaced: true);
@@ -87,7 +87,7 @@ public static class InstallEngine
             RegistryHelper.RegisterUninstallEntry(root, FileSystemSafety.SafePath(root, ScannerConstants.UninstallExecutableName), testMode);
             shortcutChange = RegistryHelper.ApplyStartMenuShortcut(root, publicOrigin, testMode);
             Inject("registration");
-            progressCallback?.Invoke("正在完成安装…", 90);
+            progressCallback?.Invoke(NativeUi.Text("正在完成安装…", "Finishing installation…"), 90);
             Phase("commit");
             if (oldActive != null && oldActive.Version != ScannerConstants.LockedRuntimeVersion)
             {
@@ -109,11 +109,11 @@ public static class InstallEngine
             Phase("start");
             var started = !noLaunch && !testMode && ProcessHelper.StartManagedHelper(
                 FileSystemSafety.SafePath(root, ScannerConstants.HelperExecutableRelative), publicOrigin);
-            progressCallback?.Invoke("安装完成", 100);
+            progressCallback?.Invoke(NativeUi.Text("安装完成", "Installation complete"), 100);
             return new InstallResult
             {
                 Success = true, RepeatedInstall = repeated, Started = started, InstallRoot = root,
-                Message = !started && !noLaunch && !testMode ? "安装完成，请打开工具后返回网页连接。" : "安装完成，请返回网页连接。"
+                Message = !started && !noLaunch && !testMode ? NativeUi.Text("安装完成，请打开工具后返回网页连接。", "Setup complete. Open Screen Scan before returning to the website to connect.") : NativeUi.Text("安装完成，请返回网页连接。", "Setup complete. Return to the website to connect.")
             };
         }
         catch

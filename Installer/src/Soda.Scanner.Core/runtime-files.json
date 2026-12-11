@@ -6,8 +6,8 @@
   },
   {
     "path": "helper\\ZZZ-Scanner-Helper.exe",
-    "size": 8404992,
-    "sha256": "21f6ee183d7303e13f1c4a8180eecd2a750ed4d50d13f524fc25debaed90858f"
+    "size": 8417792,
+    "sha256": "17269900e5899ca0eede8918edf90e40041061a841d43d1e6abe325e26ba5d07"
   },
   {
     "path": "LICENSE-ZZZ-Scanner.Next-MIT.txt",
@@ -201,7 +201,7 @@
   },
   {
     "path": "scanner-runtime.json",
-    "size": 7774,
-    "sha256": "b79f3e2dab86af639887cef1b36b28954901bc7bec1acb1aa60e5caf330c3eaf"
+    "size": 7776,
+    "sha256": "1eb756334bce96d31f2bf0d8c280da5f7651b16d4c772ce612c0364b0c5ccc44"
   }
 ]
