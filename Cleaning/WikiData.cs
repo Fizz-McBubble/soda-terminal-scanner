@@ -88,6 +88,7 @@ public sealed class StatRules
     public Dictionary<string, string> MainStatAliases { get; set; } = new();
     public List<string> SubStats { get; set; } = new();
     public Dictionary<string, string> SubStatAliases { get; set; } = new();
+    public Dictionary<string, string> EnglishStatAliases { get; set; } = new();
     public Dictionary<string, Dictionary<string, StatValueRange>> MainStatValues { get; set; } = new();
     public Dictionary<string, Dictionary<string, StatValueRange>> SubStatValues { get; set; } = new();
 }

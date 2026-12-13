@@ -4,7 +4,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 
 namespace ZZZScannerHelper;
 
@@ -52,158 +51,6 @@ internal static partial class Program
             }
         }
 
-        private async Task HandleAsync(HttpListenerContext context, CancellationToken token)
-        {
-            var origin = context.Request.Headers["Origin"];
-            AddCors(context.Response, origin);
-            try
-            {
-                if (context.Request.HttpMethod == "OPTIONS")
-                {
-                    context.Response.StatusCode = IsAllowedOrigin(origin) ? 204 : 403;
-                    context.Response.Close();
-                    return;
-                }
-                var path = context.Request.Url?.AbsolutePath ?? "/";
-                if (context.Request.HttpMethod == "GET" && (path == "/" || path == "/identity"))
-                {
-                    await JsonAsync(context.Response, 200, new JsonObject { ["service"] = ServiceName, ["version"] = HelperVersion, ["installerVersion"] = ScannerInstallerIdentity.ReadVersion(), ["protocolVersion"] = ProtocolVersion, ["transport"] = "direct-fork-http", ["accountWriteEnabled"] = false, ["importAccess"] = false }, token);
-                    return;
-                }
-                if (context.Request.HttpMethod == "POST" && path == "/token")
-                {
-                    var configuredHttps = ScannerOriginPolicy.IsTrustedHttpsOrigin(origin,
-                        ScannerOriginPolicy.ReadAdditionalOrigin());
-                    if (!IsAllowedOrigin(origin) || (!configuredHttps && _launchOrigin is not null &&
-                        !string.Equals(_launchOrigin, origin, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        await JsonAsync(context.Response, 403, new JsonObject { ["error"] = "origin_not_allowed" }, token);
-                        return;
-                    }
-                    // The player already initiated pairing on the trusted site. Keep the
-                    // exact-origin gate and short-lived token without a second Windows dialog.
-                    var issued = _pairings.Issue(origin!, DateTimeOffset.UtcNow);
-                    await JsonAsync(context.Response, 200, new JsonObject { ["token"] = issued }, token);
-                    return;
-                }
-                if (!string.IsNullOrWhiteSpace(origin) && !IsAllowedOrigin(origin))
-                {
-                    await JsonAsync(context.Response, 403, new JsonObject { ["error"] = "origin_not_allowed" }, token);
-                    return;
-                }
-                if (!Authorized(context.Request))
-                {
-                    await JsonAsync(context.Response, 401, new JsonObject { ["error"] = "invalid_session_token" }, token);
-                    return;
-                }
-
-                if (context.Request.HttpMethod == "POST" && path == "/api/revoke")
-                {
-                    _pairings.Revoke(context.Request.Headers["X-Soda-Scanner-Token"]);
-                    lock (_gate)
-                    {
-                        foreach (var client in _eventClients) try { client.Close(); } catch { }
-                        _eventClients.Clear();
-                        _eventWriteGates.Clear();
-                    }
-                    await JsonAsync(context.Response, 200, new JsonObject { ["revoked"] = true }, token);
-                    return;
-                }
-
-                if (context.Request.HttpMethod == "GET" && path == "/api/health")
-                {
-                    await JsonAsync(context.Response, 200, new JsonObject { ["ok"] = true, ["binding"] = $"127.0.0.1:{Port}", ["accountWriteEnabled"] = false, ["importAccess"] = false }, token);
-                    return;
-                }
-                if (context.Request.HttpMethod == "GET" && path == "/api/snapshot")
-                {
-                    await NodeAsync(context.Response, 200, Snapshot(), token);
-                    return;
-                }
-                if (context.Request.HttpMethod == "GET" && path == "/api/events")
-                {
-                    context.Response.StatusCode = 200;
-                    context.Response.ContentType = "text/event-stream";
-                    context.Response.Headers["Cache-Control"] = "no-store";
-                    context.Response.SendChunked = true;
-                    lock (_gate) _eventClients.Add(context.Response);
-                    await EventAsync(context.Response, Snapshot(), token);
-                    return;
-                }
-                if (context.Request.HttpMethod == "POST" && path == "/api/retry")
-                {
-                    await _initialization.WaitAsync(token);
-                    RefreshRuntime();
-                    await NodeAsync(context.Response, 200, Snapshot(), token);
-                    return;
-                }
-                if (context.Request.HttpMethod == "POST" && path == "/api/start")
-                {
-                    await _initialization.WaitAsync(token);
-                    StartDirectFork();
-                    await NodeAsync(context.Response, 202, Snapshot(), token);
-                    return;
-                }
-                if (context.Request.HttpMethod == "POST" && path is "/api/pause" or "/api/stop")
-                {
-                    await _initialization.WaitAsync(token);
-                    StopDirectFork();
-                    await NodeAsync(context.Response, 200, Snapshot(), token);
-                    return;
-                }
-                if (context.Request.HttpMethod == "POST" && path == "/api/result")
-                {
-                    var current = CaptureResult();
-                    if (current is null)
-                    {
-                        await JsonAsync(context.Response, 409, new JsonObject { ["error"] = "result_not_ready" }, token);
-                        return;
-                    }
-                    await JsonAsync(context.Response, 200, new JsonObject { ["resultFileHandle"] = current.Handle, ["resultStatus"] = current.Status, ["accountWriteEnabled"] = false, ["importAccess"] = false, ["preflight"] = "not_run", ["arm"] = "not_run", ["import"] = "not_run" }, token);
-                    return;
-                }
-                var match = Regex.Match(path, "^/api/result/([^/]+)(?:/evidence/([^/]+)(?:/(detail|card))?)?$");
-                if (context.Request.HttpMethod == "GET" && match.Success)
-                {
-                    var handle = Uri.UnescapeDataString(match.Groups[1].Value);
-                    var current = CaptureResult();
-                    if (current is null || !string.Equals(handle, current.Handle, StringComparison.Ordinal))
-                    {
-                        await JsonAsync(context.Response, 409, new JsonObject { ["error"] = "result_handle_invalid" }, token);
-                        return;
-                    }
-                    if (!match.Groups[2].Success)
-                    {
-                        await NodeAsync(context.Response, 200, BrowserScopedStaging(current), token);
-                        return;
-                    }
-                    var itemId = Uri.UnescapeDataString(match.Groups[2].Value);
-                    if (!match.Groups[3].Success)
-                    {
-                        var item = ResultItem(current.Path, itemId);
-                        var encodedHandle = Uri.EscapeDataString(handle);
-                        var encodedItem = Uri.EscapeDataString(itemId);
-                        await JsonAsync(context.Response, 200, new JsonObject { ["availability"] = "available", ["detailSrc"] = $"/api/result/{encodedHandle}/evidence/{encodedItem}/detail", ["cardSrc"] = $"/api/result/{encodedHandle}/evidence/{encodedItem}/card", ["visualDetailHash"] = item["evidence"]?["visualDetailHash"]?.GetValue<string>() ?? "" }, token);
-                        return;
-                    }
-                    await EvidenceAsync(context.Response, current, itemId, match.Groups[3].Value, token);
-                    return;
-                }
-                await JsonAsync(context.Response, 404, new JsonObject { ["error"] = "not_found" }, token);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                HelperLog.RecordException("direct_fork_helper_request", "helper", ex);
-                if (context.Response.OutputStream.CanWrite) await JsonAsync(context.Response, 500, new JsonObject { ["error"] = "helper_request_failed" }, token);
-            }
-        }
-
-        private bool Authorized(HttpListenerRequest request)
-        {
-            return _pairings.Authorized(request.Headers["X-Soda-Scanner-Token"],
-                request.Headers["Origin"], DateTimeOffset.UtcNow);
-        }
-
         private void RefreshRuntime()
         {
             if (_jobs.IsBusy) return;
@@ -237,7 +84,7 @@ internal static partial class Program
             Publish();
         }
 
-        private void StartDirectFork()
+        private void StartDirectFork(int maxItems = 0)
         {
             var job = _jobs.Reserve();
             Process? process = null;
@@ -250,7 +97,7 @@ internal static partial class Program
                 var outputRoot = Path.Combine(SodaRuntimeLocator.DefaultInstallRoot(), "outputs", $"live-{DateTime.UtcNow:yyyyMMddTHHmmssfffZ}-{job}-{Guid.NewGuid():N}");
                 Directory.CreateDirectory(outputRoot);
                 var start = new ProcessStartInfo { FileName = runtime.EntryPath, WorkingDirectory = runtime.Root, UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
-                foreach (var argument in DirectForkScanArguments(runtime, outputRoot)) start.ArgumentList.Add(argument);
+                foreach (var argument in DirectForkScanArguments(runtime, outputRoot, maxItems)) start.ArgumentList.Add(argument);
                 if (!_jobs.Publish(job, () =>
                 {
                     DirectForkDiagnostics.ApplyRuntime(_snapshot["diagnostics"]!.AsObject(), runtime);
@@ -261,7 +108,10 @@ internal static partial class Program
                     _snapshot["state"] = "awaiting_elevation";
                     _snapshot["summary"] = null;
                     _snapshot["error"] = null;
-                    _snapshot["progress"] = new JsonObject { ["processed"] = 0, ["total"] = null, ["stageLabel"] = "正在等待 Windows 权限确认并切换游戏", ["etaSeconds"] = null };
+                    _snapshot["config"]!["scopeLabel"] = maxItems > 0
+                        ? $"增量前 {maxItems} 张 S 级驱动盘 · 仅新增合并"
+                        : "完整驱动盘仓库 · 当场读取数量";
+                    _snapshot["progress"] = new JsonObject { ["processed"] = 0, ["total"] = maxItems > 0 ? maxItems : null, ["stageLabel"] = "正在等待 Windows 权限确认并切换游戏", ["etaSeconds"] = null };
                     Publish();
                 })) return;
                 // UAC may block. Cancellation holds this reservation until the
@@ -273,16 +123,16 @@ internal static partial class Program
                     _ = Task.Run(() => ReleaseForkAfterExitAsync(process, job));
                     return;
                 }
-                HelperLog.Write($"DIRECT_FORK_STARTED pid={process.Id} runtime={runtime.Version}");
+                HelperLog.Write($"DIRECT_FORK_STARTED pid={process.Id} runtime={runtime.Version} maxItems={maxItems}");
                 _jobs.Publish(job, () =>
                 {
                     _snapshot["state"] = "scanning";
                     _snapshot["permission"] = "granted";
                     _snapshot["diagnostics"]!["stage"] = "preflight";
-                    _snapshot["progress"]!["stageLabel"] = "正在读取并识别驱动盘";
+                    _snapshot["progress"]!["stageLabel"] = maxItems > 0 ? $"正在读取前 {maxItems} 张驱动盘" : "正在读取并识别驱动盘";
                     Publish();
                 });
-                _ = Task.Run(() => MonitorAsync(process, outputRoot, job));
+                _ = Task.Run(() => MonitorAsync(process, outputRoot, job, maxItems));
             }
             catch (Exception ex)
             {
@@ -306,7 +156,7 @@ internal static partial class Program
             }
         }
 
-        private async Task MonitorAsync(Process process, string outputRoot, long job)
+        private async Task MonitorAsync(Process process, string outputRoot, long job, int maxItems = 0)
         {
             var terminationRequested = false;
             try
@@ -317,7 +167,7 @@ internal static partial class Program
                 while (!exited.IsCompleted)
                 {
                     if (!_jobs.Publish(job, () => { })) return;
-                    PublishScanProgress(outputRoot, job);
+                    PublishScanProgressCore(outputRoot, job, maxItems);
                     DirectForkProgressTimeout? timeout = null;
                     if (!exited.IsCompleted && !_jobs.Publish(job, () =>
                     {
@@ -344,7 +194,7 @@ internal static partial class Program
                     await Task.WhenAny(exited, Task.Delay(500));
                 }
                 await exited;
-                PublishScanProgress(outputRoot, job);
+                PublishScanProgressCore(outputRoot, job, maxItems);
                 if (!_jobs.Publish(job, () => { })) return;
                 _jobs.Publish(job, () =>
                 {
@@ -384,7 +234,10 @@ internal static partial class Program
             finally { await ReleaseForkAfterExitAsync(process, job); }
         }
 
-        private void PublishScanProgress(string outputRoot, long job)
+        private void PublishScanProgress(string outputRoot, long job) =>
+            PublishScanProgressCore(outputRoot, job, 0);
+
+        private void PublishScanProgressCore(string outputRoot, long job, int maxItems)
         {
             try
             {
@@ -395,7 +248,7 @@ internal static partial class Program
                 // A partial/invalid sidecar must not hide readable log counters.
                 // Classify a bad sidecar only after actual exit; writing is transient.
                 var terminalJson = DirectForkLifecycleDiagnostics.ReadTerminal(terminal, out _);
-                var update = DirectForkProgress.Read(log is null ? "" : DirectForkProgress.ReadLogFile(log), terminalJson, total);
+                var update = DirectForkProgress.Read(log is null ? "" : DirectForkProgress.ReadLogFile(log), terminalJson, total, maxItems);
                 if (update is null) return;
                 _jobs.Publish(job, () =>
                 {
@@ -471,8 +324,65 @@ internal static partial class Program
         return server.RecoverCompletedResultForTests(root);
     }
 
+    internal const int MinIncrementalPrefixItems = 10;
+    internal const int MaxIncrementalPrefixItems = 300;
+
+    internal static bool TryParseStartScanRequest(string? body, out int maxItems, out string? error)
+    {
+        maxItems = 0;
+        error = null;
+        if (string.IsNullOrWhiteSpace(body)) return true;
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                error = "invalid_scan_request";
+                return false;
+            }
+            var scanMode = document.RootElement.TryGetProperty("scanMode", out var modeNode) && modeNode.ValueKind == JsonValueKind.String
+                ? modeNode.GetString()
+                : "full";
+            if (string.Equals(scanMode, "full", StringComparison.Ordinal))
+            {
+                if (document.RootElement.TryGetProperty("maxItems", out var fullMaxNode) &&
+                    fullMaxNode.ValueKind != JsonValueKind.Null &&
+                    (!fullMaxNode.TryGetInt32(out var fullMax) || fullMax != 0))
+                {
+                    error = "invalid_scan_request";
+                    return false;
+                }
+                maxItems = 0;
+                return true;
+            }
+            if (string.Equals(scanMode, "incremental_prefix", StringComparison.Ordinal))
+            {
+                if (!document.RootElement.TryGetProperty("maxItems", out var maxNode) ||
+                    !maxNode.TryGetInt32(out var requested) ||
+                    requested < MinIncrementalPrefixItems ||
+                    requested > MaxIncrementalPrefixItems)
+                {
+                    error = "invalid_scan_request";
+                    return false;
+                }
+                maxItems = requested;
+                return true;
+            }
+            error = "invalid_scan_request";
+            return false;
+        }
+        catch (JsonException)
+        {
+            error = "invalid_scan_request";
+            return false;
+        }
+    }
+
     internal static string[] DirectForkScanArguments(SodaRuntimeIdentity runtime, string outputRoot) =>
-        ["--scan-once", "--output-root", outputRoot, "--scan-directory", DirectForkTaskOutput.DirectoryFor(outputRoot), "--max-items", "0", "--rarities", "S", "--include-non15",
+        DirectForkScanArguments(runtime, outputRoot, 0);
+
+    internal static string[] DirectForkScanArguments(SodaRuntimeIdentity runtime, string outputRoot, int maxItems) =>
+        ["--scan-once", "--output-root", outputRoot, "--scan-directory", DirectForkTaskOutput.DirectoryFor(outputRoot), "--max-items", Math.Max(0, maxItems).ToString(System.Globalization.CultureInfo.InvariantCulture), "--rarities", "S", "--include-non15",
          "--capture-mode", "gdi", "--ocr-engine", "ppocrv6", "--ppocrv6-worker", runtime.PpOcrV6.WorkerPath,
          "--ppocrv6-model", runtime.PpOcrV6.ModelPath, "--ppocrv6-config", runtime.PpOcrV6.ConfigPath];
 

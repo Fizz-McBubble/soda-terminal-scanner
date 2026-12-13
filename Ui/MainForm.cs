@@ -157,7 +157,9 @@ public sealed partial class MainForm : Form
         _outputLink.Dock = DockStyle.Top;
         _outputLink.Height = 42;
         _outputLink.Enabled = false;
-        _outputLink.LinkBehavior = LinkBehavior.HoverUnderline;
+        _outputLink.LinkBehavior = LinkBehavior.NeverUnderline;
+        _outputLink.BorderStyle = BorderStyle.FixedSingle;
+        _outputLink.Padding = new Padding(8, 0, 8, 0);
         _outputLink.TextAlign = ContentAlignment.MiddleLeft;
         _outputLink.LinkClicked += (_, _) => OpenOutputDirectory();
         action.Controls.Add(_outputLink);

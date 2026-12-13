@@ -32,7 +32,7 @@ public sealed class VisualPreflightException : InvalidOperationException, IScann
         "capture_failed" => "请保持游戏可见且未最小化，并关闭遮挡窗口后重试。",
         "inventory_screen_unreadable" => "已检测到部分仓库特征，但未达到联合确认条件；请检查驱动仓库标题和完整列表是否可见后重试。",
         "unsupported_display_layout" => "云·绝区零请使用全屏、大尺寸窗口或窗口模式，关闭云端面板并完整显示驱动仓库；本机版请使用受支持的 16:9 分辨率。",
-        _ => "请确认游戏为简体中文并打开背包中的驱动盘页面后重试。"
+        _ => "请将游戏文本设为简体中文或英文，打开背包中的驱动盘页面，待完整列表加载后重试。"
     };
     public bool Retryable => true;
     public IReadOnlyDictionary<string, object?> DiagnosticDetails { get; }

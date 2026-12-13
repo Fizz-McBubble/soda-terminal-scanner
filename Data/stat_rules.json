@@ -48,6 +48,32 @@
     ,"昇常精通": "异常精通"
     ,"是常精通": "异常精通"
   },
+  "englishStatAliases": {
+    "HP": "生命值",
+    "ATK": "攻击力",
+    "DEF": "防御力",
+    "CRITRATE": "暴击率",
+    "CRITDMG": "暴击伤害",
+    "ANOMALYPROFICIENCY": "异常精通",
+    "PEN": "穿透值",
+    "PEN%": "穿透率",
+    "PENRATIO": "穿透率",
+    "IMPACT": "冲击力",
+    "ANOMALYMASTERY": "异常掌控",
+    "ENERGYREGEN": "能量自动回复",
+    "PHYSICALDMG": "物理伤害加成",
+    "PHYSICALDMGBONUS": "物理伤害加成",
+    "FIREDMG": "火属性伤害加成",
+    "FIREDMGBONUS": "火属性伤害加成",
+    "ICEDMG": "冰属性伤害加成",
+    "ICEDMGBONUS": "冰属性伤害加成",
+    "ELECTRICDMG": "电属性伤害加成",
+    "ELECTRICDMGBONUS": "电属性伤害加成",
+    "ETHERDMG": "以太伤害加成",
+    "ETHERDMGBONUS": "以太伤害加成",
+    "WINDDMG": "风属性伤害加成",
+    "WINDDMGBONUS": "风属性伤害加成"
+  },
   "mainStatValues": {
     "S": {
       "生命值": [550, 110, 2200],

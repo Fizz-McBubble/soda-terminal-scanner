@@ -114,6 +114,9 @@ internal static class ScanDiagnosticDetails
             ["captureMode"] = captureMode,
             ["visualProfileId"] = visualProfileId
         };
+        if (preflightState is "inventory_screen_unreadable" or "inventory_screen_not_detected")
+            details["supportsEnglishWarehouseUi"] = true;
+
         // These are observations, not failure defaults. In particular, an early
         // geometry rejection has no capture, and an unhealthy capture has no OCR.
         if (captureHealth is { } health)

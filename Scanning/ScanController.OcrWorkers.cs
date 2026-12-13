@@ -216,11 +216,22 @@ public sealed partial class ScanController
                     var capture = batch[i];
                     var assistPlan = assistPlans?[i];
                     var ocr = assistPlan?.Merge(ocrBatch[i]) ?? ocrBatch[i];
+                    WrappedEnglishDiscTitle? wrappedTitle = null;
+                    var parseOcr = ocr;
                     try
                     {
-                        var export = cleaner.Clean(capture.Index, capture.Rarity, ocr);
+                        wrappedTitle = RecoverWrappedDiscTitle(recognizer, capture.Image, roisByCapture[i], ocr[0], _wikiData.DiscNames, token);
+                        if (wrappedTitle is not null)
+                        {
+                            parseOcr = WithDiscTitle(ocr, wrappedTitle.Combined);
+                            scanLog.WriteEvent("OCR_WRAPPED_TITLE_ACCEPTED", $"index={capture.Index}, engine=ppocrv6, bandCount=2, slot={wrappedTitle.Slot}");
+                        }
+
+                        var export = cleaner.Clean(capture.Index, capture.Rarity, parseOcr);
+                        KeepRawDiscTitle(export, ocr, wrappedTitle);
                         var r4Record = options.OcrEngine == OcrEngine.PpOcrV6
                             ? new R4ScanRecord(capture.Index, export, ocr.ToArray(), evidenceByCapture[i].DetailPath, evidenceByCapture[i].DetailHash, evidenceByCapture[i].CardPath, capture.LockEvidence.Result)
+                                { WrappedTitle = wrappedTitle }
                             : null;
                         TryWriteFastOcrAssist(fastOcrAssistRecorder, assistPlan, ocr, scanLog);
                         TryWriteOcrShadowDataset(shadowDataset, capture, ocr, export, scanLog);
@@ -238,34 +249,41 @@ public sealed partial class ScanController
                         token.ThrowIfCancellationRequested();
                         if (options.OcrEngine == OcrEngine.PpOcrV6)
                         {
-                            if (normalizedRetryEnabled && NeedsNormalizedOcrRetry(ocr))
+                            if (normalizedRetryEnabled && NeedsNormalizedOcrRetry(parseOcr))
                             {
                                 using var normalized = VisualProbeEvaluator.NormalizeLuminance(capture.Image);
+                                IReadOnlyList<OcrResult> RecognizeNormalizedRows()
+                                {
+                                    var rows = recognizer.Recognize(normalized, roisByCapture[i]);
+                                    return wrappedTitle is null ? rows : WithDiscTitle(rows, wrappedTitle.Combined);
+                                }
                                 var retry = TryCleanPpOcrV6NormalizedRetry(
-                                    ocr,
-                                    () => ((PpOcrV6ProcessRecognizer)recognizer).Recognize(normalized, roisByCapture[i]),
+                                    parseOcr,
+                                    RecognizeNormalizedRows,
                                     cleaner,
                                     capture.Index,
                                     capture.Rarity);
                                 if (retry.Export is not null && retry.Ocr is not null)
                                 {
+                                    var retryOcr = wrappedTitle is null ? retry.Ocr.ToArray() : WithDiscTitle(retry.Ocr, ocr[0]);
+                                    KeepRawDiscTitle(retry.Export, retryOcr, wrappedTitle);
                                     var retryR4Record = new R4ScanRecord(
                                         capture.Index,
                                         retry.Export,
-                                        retry.Ocr.ToArray(),
+                                        retryOcr,
                                         evidenceByCapture[i].DetailPath,
                                         evidenceByCapture[i].DetailHash,
                                         evidenceByCapture[i].CardPath,
-                                        capture.LockEvidence.Result);
+                                        capture.LockEvidence.Result) { WrappedTitle = wrappedTitle };
                                     scanLog.WriteEvent("OCR_LUMINANCE_RETRY_ACCEPTED", $"index={capture.Index}, engine=ppocrv6, source=production_geometry_fieldwise, sourceMask={retry.SourceMask}, candidateCount={retry.CandidateCount}, originalError={SanitizeLogValue(ex.Message)}, emptyOrLowConfidence=true");
-                                    TryWriteOcrShadowDataset(shadowDataset, capture, retry.Ocr, retry.Export, scanLog);
-                                    TryWriteFastOcrShadow(fastOcrShadow, capture, retry.Ocr, retry.Export, scanLog);
+                                    TryWriteOcrShadowDataset(shadowDataset, capture, retryOcr, retry.Export, scanLog);
+                                    TryWriteFastOcrShadow(fastOcrShadow, capture, retryOcr, retry.Export, scanLog);
                                     ocrResults.Add(OcrWorkResult.Success(
                                         capture.Index,
                                         retry.Export,
                                         capture.TargetVerificationKind,
                                         retryR4Record,
-                                        BuildOcrDetail(capture, retry.Ocr)), token);
+                                        BuildOcrDetail(capture, retryOcr)), token);
                                     continue;
                                 }
 
@@ -273,6 +291,7 @@ public sealed partial class ScanController
                             }
 
                             var partial = ex as DriveDiscPartialParseException;
+                            KeepRawDiscTitle(partial?.PartialExport, ocr, wrappedTitle);
                             var reviewRecord = new R4ScanRecord(
                                 capture.Index,
                                 partial?.PartialExport,
@@ -281,7 +300,7 @@ public sealed partial class ScanController
                                 evidenceByCapture[i].DetailHash,
                                 evidenceByCapture[i].CardPath,
                                 capture.LockEvidence.Result,
-                                partial?.Diagnostic ?? DriveDiscParseDiagnostic.From(ex));
+                                partial?.Diagnostic ?? DriveDiscParseDiagnostic.From(ex)) { WrappedTitle = wrappedTitle };
                             scanLog.WriteEvent("OCR_NEEDS_REVIEW", $"index={capture.Index}, code=ppocrv6_parse_failed, reason={SanitizeLogValue(ex.Message)}");
                             ocrResults.Add(OcrWorkResult.Review(
                                 capture.Index,

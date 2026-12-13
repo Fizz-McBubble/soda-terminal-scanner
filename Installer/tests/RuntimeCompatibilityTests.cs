@@ -106,6 +106,10 @@ internal static class RuntimeCompatibilityTests
             Check(File.ReadAllText(unknownStub) == "MZ_UNKNOWN", "unknown_stub_ownership_remains_protected");
             Check(File.ReadAllText(Path.Combine(installed, "outputs", "fixture.json")) == "SYNTHETIC_RESULT" &&
                 File.ReadAllText(Path.Combine(oldRuntime, "unknown.txt")) == "SYNTHETIC_PRESERVED", "synthetic_results_and_legacy_unknown_survive_upgrade_repair");
+            var unknownRecoveryStub = Path.Combine(installed, "preserved-components", ".setup-" + new string('c', 32),
+                ScannerConstants.UninstallExecutableName);
+            Directory.CreateDirectory(Path.GetDirectoryName(unknownRecoveryStub)!);
+            File.WriteAllText(unknownRecoveryStub, "SYNTHETIC_UNKNOWN_STUB");
             // The historical-caller guard must not turn an explicit uninstall
             // from the new installer into a refusal or leave known old versions.
             var whole = UninstallEngine.ExecuteUninstall(installed, testMode: true,
@@ -118,6 +122,11 @@ internal static class RuntimeCompatibilityTests
             Check(legacy.Files.Where(f => f.Path.StartsWith("models\\", StringComparison.Ordinal)).All(f =>
                     !File.Exists(Path.Combine(oldRuntime, f.Path)) && !File.Exists(Path.Combine(currentRuntime, f.Path))),
                 "explicit_whole_product_uninstall_removes_both_owned_shared_model_copies");
+            var remainingStubs = Directory.GetFiles(Path.Combine(installed, "preserved-components"),
+                ScannerConstants.UninstallExecutableName, SearchOption.AllDirectories);
+            Check(remainingStubs.Length == 1 && remainingStubs[0] == unknownRecoveryStub &&
+                File.ReadAllText(unknownRecoveryStub) == "SYNTHETIC_UNKNOWN_STUB",
+                "whole_uninstall_removes_known_recovery_stubs_and_preserves_unknown_namesakes");
             Check(File.ReadAllText(Path.Combine(installed, "outputs", "fixture.json")) == "SYNTHETIC_RESULT" &&
                 File.ReadAllText(Path.Combine(oldRuntime, "unknown.txt")) == "SYNTHETIC_PRESERVED",
                 "explicit_whole_product_uninstall_preserves_synthetic_results_and_unknown_bytes");

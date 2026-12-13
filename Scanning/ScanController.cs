@@ -47,51 +47,7 @@ public sealed partial class ScanController
         IProgress<ScanProgress> progress,
         CancellationToken cancellationToken)
     {
-        var requestedFastMode = options.FastMode;
-        ScanModeDefaults.ApplyFastSafety(options);
-        var fastModeActive = false;
-        var fastModeMessage = "";
-        var profileName = options.ProfileName;
-        if (requestedFastMode)
-        {
-            if (string.IsNullOrWhiteSpace(profileName) || string.Equals(profileName, ScanOptions.DefaultProfileName, StringComparison.OrdinalIgnoreCase))
-            {
-                profileName = ScanOptions.FastProfileName;
-            }
-
-            if (FastOcrTemplateIndex.TryValidateFastModeIndex(options.FastOcrTemplateIndexFile, out var resolvedIndexFile, out var validationMessage))
-            {
-                options.FastOcrAssist = true;
-                options.FastOcrTemplateIndexFile = resolvedIndexFile;
-                fastModeActive = true;
-                fastModeMessage = validationMessage;
-            }
-            else
-            {
-                options.FastOcrAssist = false;
-                if (string.Equals(profileName, ScanOptions.FastProfileName, StringComparison.OrdinalIgnoreCase))
-                {
-                    profileName = ScanOptions.DefaultProfileName;
-                }
-
-                fastModeMessage = validationMessage;
-            }
-        }
-
-        var profile = _profiles.Find(profileName);
-        if (profile is null
-            && requestedFastMode
-            && fastModeActive
-            && string.Equals(profileName, ScanOptions.FastProfileName, StringComparison.OrdinalIgnoreCase))
-        {
-            options.FastOcrAssist = false;
-            fastModeActive = false;
-            fastModeMessage = $"fast scan profile not found: {ScanOptions.FastProfileName}";
-            profileName = ScanOptions.DefaultProfileName;
-            profile = _profiles.ResolveRequired(profileName);
-        }
-
-        profile ??= _profiles.ResolveRequired(profileName);
+        var (profile, requestedFastMode, fastModeActive, fastModeMessage) = ResolveScanProfile(options);
 
         var outputDir = AppPaths.CreateScanDirectory();
         using var scanLog = new ScanLog(Path.Combine(outputDir, "scan.log"));
@@ -425,6 +381,29 @@ public sealed partial class ScanController
                 pendingException = exception;
             }
         }
+        else if (options.OcrEngine == OcrEngine.PpOcrV6 && options.MaxItems > 0 && !partial)
+        {
+            try
+            {
+                if (counters.Queued <= 0)
+                    throw new ScannerFailureException(
+                        "scan_no_importable_s_discs",
+                        "未发现选中的 S 级驱动盘",
+                        "增量前 N 张扫描范围内未检测到可导入的 S 级驱动盘。",
+                        "请确认驱动仓库已按获取时间排序并包含 S 级驱动盘后重试。");
+                if (r4Records.Count != counters.Queued)
+                    throw new InvalidDataException("r4_sequence_or_total_mismatch");
+                if (r4Records.Values.Any(record => record.Export is not null && !options.Rarities.Contains(record.Export.Rarity)))
+                    throw new InvalidDataException("r4_selected_rarity_mismatch");
+            }
+            catch (Exception exception) when (exception is InvalidDataException or ScannerFailureException)
+            {
+                traversalError = exception is ScannerFailureException failure ? failure.Code : exception.Message;
+                terminationCode = traversalError;
+                partial = true;
+                pendingException = exception;
+            }
+        }
         if (options.OcrEngine == OcrEngine.PpOcrV6)
             await counters.Traversal.WriteAsync(outputDir, observedTotal, profile.VisibleColumns,
                 options.Rarities, counters.Visited, counters.Queued, counters.Completed,
@@ -438,8 +417,9 @@ public sealed partial class ScanController
             var r4ExpectedTotal = counters.Queued;
             var r4File = await R4StagingWriter.WriteAsync(
                 outputDir, r4ExpectedTotal, viewport,
-                r4Records.OrderBy(pair => pair.Key).Select(pair => pair.Value).ToArray());
-            scanLog.WriteEvent("R4_MANIFEST_READY", $"expectedTotal={r4ExpectedTotal}, warehouseTotal={observedTotal.Value}, records={r4Records.Count}, file={Path.GetFileName(r4File)}");
+                r4Records.OrderBy(pair => pair.Key).Select(pair => pair.Value).ToArray(),
+                options.MaxItems);
+            scanLog.WriteEvent("R4_MANIFEST_READY", $"expectedTotal={r4ExpectedTotal}, warehouseTotal={observedTotal.Value}, maxItems={options.MaxItems}, records={r4Records.Count}, file={Path.GetFileName(r4File)}");
         }
         scanLog.WriteEvent(
             "SCAN_TERMINAL",

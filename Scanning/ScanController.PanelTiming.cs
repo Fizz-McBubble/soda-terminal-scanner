@@ -91,6 +91,7 @@ public sealed partial class ScanController
 
     private static void UpdateStabilityProbes(
         CapturedFrame image,
+        bool panelChangedFromBaseline,
         Rectangle[] stableProbeRects,
         ref ImageSignature[]? previousStableProbeSignatures,
         ref int stableProbeFrames,
@@ -104,7 +105,14 @@ public sealed partial class ScanController
         int requiredStableFrames,
         double elapsedMilliseconds)
     {
-        if (stableProbeRects.Length > 0)
+        // On changed panels, normal acceptance consumes textCoreStableProbeFrames.
+        // Full-panel signatures are only needed while the panel has not yet changed
+        // (unchanged fallback) or during warmup before stableMilliseconds is recorded.
+        var shouldMeasurePanelStability = stableProbeRects.Length > 0
+            && (!panelChangedFromBaseline
+                || (string.Equals(stabilityDecision.Reason, "panel_fallback_warmup", StringComparison.Ordinal)
+                    && stableMilliseconds is null));
+        if (shouldMeasurePanelStability)
         {
             var stableProbeSignatures = CreateSignatures(image, stableProbeRects);
             stableProbeFrames = previousStableProbeSignatures is not null

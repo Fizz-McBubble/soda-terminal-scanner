@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace ZZZScannerHelper;
 
@@ -9,6 +10,190 @@ internal static partial class Program
 {
     private sealed partial class DirectForkHttpHelperServer
     {
+        private async Task HandleAsync(HttpListenerContext context, CancellationToken token)
+        {
+            var origin = context.Request.Headers["Origin"];
+            if (!HasFixedLoopbackHost(context.Request))
+            {
+                context.Response.StatusCode = 403;
+                context.Response.Close();
+                return;
+            }
+            AddCors(context.Response, origin);
+            try
+            {
+                if (context.Request.HttpMethod == "OPTIONS")
+                {
+                    context.Response.StatusCode = IsAllowedOrigin(origin) ? 204 : 403;
+                    context.Response.Close();
+                    return;
+                }
+                var path = context.Request.Url?.AbsolutePath ?? "/";
+                if (context.Request.HttpMethod == "GET" && (path == "/" || path == "/identity"))
+                {
+                    await JsonAsync(context.Response, 200, new JsonObject { ["service"] = ServiceName, ["version"] = HelperVersion, ["installerVersion"] = ScannerInstallerIdentity.ReadVersion(), ["protocolVersion"] = ProtocolVersion, ["transport"] = "direct-fork-http", ["accountWriteEnabled"] = false, ["importAccess"] = false, ["capabilities"] = new JsonArray("incremental_prefix") }, token);
+                    return;
+                }
+                if (context.Request.HttpMethod == "POST" && path == "/token")
+                {
+                    var builtInClientOrigin = ScannerOriginPolicy.IsAllowedClientOrigin(origin, null);
+                    if (!IsAllowedOrigin(origin) || (!builtInClientOrigin && _launchOrigin is not null &&
+                        !string.Equals(_launchOrigin, origin, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        await JsonAsync(context.Response, 403, new JsonObject { ["error"] = "origin_not_allowed" }, token);
+                        return;
+                    }
+                    // The player already initiated pairing on the trusted site. Keep the
+                    // exact-origin gate and short-lived token without a second Windows dialog.
+                    var issued = _pairings.Issue(origin!, DateTimeOffset.UtcNow);
+                    await JsonAsync(context.Response, 200, new JsonObject { ["token"] = issued }, token);
+                    return;
+                }
+                if (!string.IsNullOrWhiteSpace(origin) && !IsAllowedOrigin(origin))
+                {
+                    await JsonAsync(context.Response, 403, new JsonObject { ["error"] = "origin_not_allowed" }, token);
+                    return;
+                }
+                if (!Authorized(context.Request))
+                {
+                    await JsonAsync(context.Response, 401, new JsonObject { ["error"] = "invalid_session_token" }, token);
+                    return;
+                }
+
+                if (context.Request.HttpMethod == "POST" && path == "/api/revoke")
+                {
+                    _pairings.Revoke(context.Request.Headers["X-Soda-Scanner-Token"]);
+                    lock (_gate)
+                    {
+                        foreach (var client in _eventClients) try { client.Close(); } catch { }
+                        _eventClients.Clear();
+                        _eventWriteGates.Clear();
+                    }
+                    await JsonAsync(context.Response, 200, new JsonObject { ["revoked"] = true }, token);
+                    return;
+                }
+
+                if (context.Request.HttpMethod == "GET" && path == "/api/health")
+                {
+                    await JsonAsync(context.Response, 200, new JsonObject { ["ok"] = true, ["binding"] = $"127.0.0.1:{Port}", ["accountWriteEnabled"] = false, ["importAccess"] = false }, token);
+                    return;
+                }
+                if (context.Request.HttpMethod == "GET" && path == "/api/snapshot")
+                {
+                    await NodeAsync(context.Response, 200, Snapshot(), token);
+                    return;
+                }
+                if (context.Request.HttpMethod == "GET" && path == "/api/events")
+                {
+                    context.Response.StatusCode = 200;
+                    context.Response.ContentType = "text/event-stream";
+                    context.Response.Headers["Cache-Control"] = "no-store";
+                    context.Response.SendChunked = true;
+                    lock (_gate) _eventClients.Add(context.Response);
+                    await EventAsync(context.Response, Snapshot(), token);
+                    return;
+                }
+                if (context.Request.HttpMethod == "POST" && path == "/api/retry")
+                {
+                    await _initialization.WaitAsync(token);
+                    RefreshRuntime();
+                    await NodeAsync(context.Response, 200, Snapshot(), token);
+                    return;
+                }
+                if (context.Request.HttpMethod == "POST" && path == "/api/start")
+                {
+                    string? requestBody = null;
+                    if (context.Request.HasEntityBody)
+                    {
+                        if (context.Request.ContentLength64 > 4096)
+                        {
+                            await JsonAsync(context.Response, 400, new JsonObject { ["error"] = "invalid_scan_request" }, token);
+                            return;
+                        }
+                        using var reader = new StreamReader(context.Request.InputStream, context.Request.ContentEncoding ?? Encoding.UTF8);
+                        requestBody = await reader.ReadToEndAsync(token);
+                    }
+                    if (!TryParseStartScanRequest(requestBody, out var maxItems, out var startError))
+                    {
+                        await JsonAsync(context.Response, 400, new JsonObject { ["error"] = startError ?? "invalid_scan_request" }, token);
+                        return;
+                    }
+                    await _initialization.WaitAsync(token);
+                    StartDirectFork(maxItems);
+                    await NodeAsync(context.Response, 202, Snapshot(), token);
+                    return;
+                }
+                if (context.Request.HttpMethod == "POST" && path is "/api/pause" or "/api/stop")
+                {
+                    await _initialization.WaitAsync(token);
+                    StopDirectFork();
+                    await NodeAsync(context.Response, 200, Snapshot(), token);
+                    return;
+                }
+                if (context.Request.HttpMethod == "POST" && path == "/api/result")
+                {
+                    var current = CaptureResult();
+                    if (current is null)
+                    {
+                        await JsonAsync(context.Response, 409, new JsonObject { ["error"] = "result_not_ready" }, token);
+                        return;
+                    }
+                    await JsonAsync(context.Response, 200, new JsonObject { ["resultFileHandle"] = current.Handle, ["resultStatus"] = current.Status, ["accountWriteEnabled"] = false, ["importAccess"] = false, ["preflight"] = "not_run", ["arm"] = "not_run", ["import"] = "not_run" }, token);
+                    return;
+                }
+                var match = Regex.Match(path, "^/api/result/([^/]+)(?:/evidence/([^/]+)(?:/(detail|card))?)?$");
+                if (context.Request.HttpMethod == "GET" && match.Success)
+                {
+                    var handle = Uri.UnescapeDataString(match.Groups[1].Value);
+                    var current = CaptureResult();
+                    if (current is null || !string.Equals(handle, current.Handle, StringComparison.Ordinal))
+                    {
+                        await JsonAsync(context.Response, 409, new JsonObject { ["error"] = "result_handle_invalid" }, token);
+                        return;
+                    }
+                    if (!match.Groups[2].Success)
+                    {
+                        await NodeAsync(context.Response, 200, BrowserScopedStaging(current), token);
+                        return;
+                    }
+                    var itemId = Uri.UnescapeDataString(match.Groups[2].Value);
+                    if (!match.Groups[3].Success)
+                    {
+                        var item = ResultItem(current.Path, itemId);
+                        var encodedHandle = Uri.EscapeDataString(handle);
+                        var encodedItem = Uri.EscapeDataString(itemId);
+                        await JsonAsync(context.Response, 200, new JsonObject { ["availability"] = "available", ["detailSrc"] = $"/api/result/{encodedHandle}/evidence/{encodedItem}/detail", ["cardSrc"] = $"/api/result/{encodedHandle}/evidence/{encodedItem}/card", ["visualDetailHash"] = item["evidence"]?["visualDetailHash"]?.GetValue<string>() ?? "" }, token);
+                        return;
+                    }
+                    await EvidenceAsync(context.Response, current, itemId, match.Groups[3].Value, token);
+                    return;
+                }
+                await JsonAsync(context.Response, 404, new JsonObject { ["error"] = "not_found" }, token);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                HelperLog.RecordException("direct_fork_helper_request", "helper", ex);
+                if (context.Response.OutputStream.CanWrite) await JsonAsync(context.Response, 500, new JsonObject { ["error"] = "helper_request_failed" }, token);
+            }
+        }
+
+        private bool Authorized(HttpListenerRequest request)
+        {
+            return _pairings.Authorized(request.Headers["X-Soda-Scanner-Token"],
+                request.Headers["Origin"], DateTimeOffset.UtcNow);
+        }
+
+        private static bool HasFixedLoopbackHost(HttpListenerRequest request)
+        {
+            if (request.LocalEndPoint is not IPEndPoint local || !IPAddress.IsLoopback(local.Address))
+            {
+                return false;
+            }
+
+            return string.Equals(request.UserHostName, $"127.0.0.1:{local.Port}",
+                StringComparison.OrdinalIgnoreCase);
+        }
+
         private sealed record CompletedResult(string Path, string Handle, string EvidenceRoot, string Status);
 
         private CompletedResult? CaptureResult()

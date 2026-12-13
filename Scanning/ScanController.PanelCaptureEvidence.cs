@@ -65,6 +65,7 @@ public sealed partial class ScanController
 
         UpdateStabilityProbes(
             image,
+            panelChangedFromBaseline,
             stableProbeRects,
             ref previousStableProbeSignatures,
             ref stableProbeFrames,

@@ -50,6 +50,9 @@ internal sealed record WarehouseMonitorPlan(
 public static class WarehousePreflightEvaluator
 {
     private const string WarehouseTitle = "驱动仓库";
+    private static readonly Regex EnglishWarehouseTitle = new(
+        @"^DriveDiscStorage(?=$|\[|:|[0-9])",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     private static readonly Regex InventoryCountPattern = new(
         @"(?<current>\d{1,4})\s*/\s*(?<capacity>\d{2,4})",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -136,8 +139,9 @@ public static class WarehousePreflightEvaluator
     {
         policy ??= new WarehousePreflightPolicy();
         var normalized = NormalizeHeaderText(text);
-        var editDistance = BestTitleEditDistance(normalized, WarehouseTitle);
-        var exact = normalized.Contains(WarehouseTitle, StringComparison.Ordinal);
+        var exactEnglish = EnglishWarehouseTitle.IsMatch(normalized);
+        var editDistance = exactEnglish ? 0 : BestTitleEditDistance(normalized, WarehouseTitle);
+        var exact = exactEnglish || normalized.Contains(WarehouseTitle, StringComparison.Ordinal);
         var maximumEditDistance = Math.Clamp(policy.MaximumTitleEditDistance, 0, WarehouseTitle.Length - 1);
         var headerDetected = exact
             ? confidence >= policy.ExactTitleMinimumConfidence
@@ -163,14 +167,8 @@ public static class WarehousePreflightEvaluator
         }
 
         return new WarehouseHeaderProbeResult(
-            headerDetected,
-            headerScore,
-            editDistance,
-            confidence,
-            inventoryCount,
-            inventoryCapacity,
-            usedNormalizedImage,
-            normalized);
+            headerDetected, headerScore, editDistance, confidence,
+            inventoryCount, inventoryCapacity, usedNormalizedImage, normalized);
     }
 
     public static WarehouseHeaderProbeResult ChooseHeaderResult(

@@ -61,11 +61,16 @@ public static class UninstallEngine
             if (PointerStore.ReadValidated(path, root) == null) result.PreservedItems.Add(path);
             else DeleteFile(path);
         }
-        var uninstallerPath = SafeCandidate(root, ScannerConstants.UninstallExecutableName);
-        if (uninstallerPath != null && File.Exists(uninstallerPath))
+        // Upgrade keeps the previous stub for rollback. During a full
+        // uninstall apply the same manifest check to each validated backup.
+        foreach (var owner in recoveryRoots.Append(root))
         {
-            if (IsKnownUninstaller(uninstallerPath, expectedUninstallerHash)) DeleteFile(uninstallerPath);
-            else result.PreservedItems.Add(uninstallerPath);
+            var uninstallerPath = SafeCandidate(owner, ScannerConstants.UninstallExecutableName);
+            if (uninstallerPath != null && File.Exists(uninstallerPath))
+            {
+                if (IsKnownUninstaller(uninstallerPath, expectedUninstallerHash)) DeleteFile(uninstallerPath);
+                else result.PreservedItems.Add(uninstallerPath);
+            }
         }
         // Prune only directories used by known components, without recursively walking the tree.
         var knownDirectories = new List<string>();

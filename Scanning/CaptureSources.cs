@@ -203,6 +203,12 @@ internal abstract class CapturedFrame : IDisposable
     public abstract string BackendName { get; }
     public Size Size => new(Width, Height);
     public abstract Color GetPixel(int x, int y);
+    internal virtual bool TryGetBgra32Pixels(out byte[] buffer, out int stride)
+    {
+        buffer = Array.Empty<byte>();
+        stride = 0;
+        return false;
+    }
     public abstract Bitmap ToBitmap();
     public abstract void Dispose();
 }

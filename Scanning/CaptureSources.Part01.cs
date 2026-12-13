@@ -453,6 +453,20 @@ internal sealed class BitmapCapturedFrame : CapturedFrame
         return Color.FromArgb(pixels[offset + 3], pixels[offset + 2], pixels[offset + 1], pixels[offset]);
     }
 
+    internal override bool TryGetBgra32Pixels(out byte[] buffer, out int stride)
+    {
+        if (_bitmap is not null && !_bitmapTaken && _pixels is not null)
+        {
+            buffer = _pixels;
+            stride = _width * 4;
+            return true;
+        }
+
+        buffer = Array.Empty<byte>();
+        stride = 0;
+        return false;
+    }
+
     public override Bitmap ToBitmap()
     {
         var bitmap = _bitmap ?? throw new ObjectDisposedException(nameof(BitmapCapturedFrame));

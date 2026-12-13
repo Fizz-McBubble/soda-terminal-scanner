@@ -374,7 +374,7 @@ internal static partial class Program
             return false;
         }
 
-        return ScannerOriginPolicy.IsTrustedHttpsOrigin(origin,
+        return ScannerOriginPolicy.IsAllowedClientOrigin(origin,
             ScannerOriginPolicy.ReadAdditionalOrigin());
     }
 

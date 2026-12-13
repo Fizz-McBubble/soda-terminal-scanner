@@ -1,5 +1,6 @@
 using ZZZScannerNext.Ocr;
 using ZZZScannerNext.Scanning;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace ZZZScannerNext.Cleaning;
@@ -128,6 +129,15 @@ public sealed partial class DriveDiscCleaner
         return aliases.TryGetValue(stat, out var alias) ? alias : stat;
     }
 
+    private static string EnglishStatAliasKey(string value)
+    {
+        var normalized = value.Normalize(NormalizationForm.FormKC);
+        if (StringMatcher.SimplifyChinese(normalized, keepChineseAndDigits: true).Any(character => !char.IsDigit(character)))
+            return string.Empty;
+        var letters = string.Concat(normalized.Where(character => char.IsAsciiLetter(character) || character == '%'));
+        return letters.Any(char.IsAsciiLetter) ? letters.ToUpperInvariant() : string.Empty;
+    }
+
     private static bool HasStatLabel(string value) =>
         StringMatcher.SimplifyChinese(value, keepChineseAndDigits: true).Any(character => !char.IsDigit(character));
 
@@ -135,7 +145,9 @@ public sealed partial class DriveDiscCleaner
     {
         var simplified = StringMatcher.SimplifyChinese(text, keepChineseAndDigits: true);
         return simplified.Contains("套装", StringComparison.Ordinal)
-            || simplified.Contains("效果", StringComparison.Ordinal);
+            || simplified.Contains("效果", StringComparison.Ordinal)
+            || Regex.IsMatch(text, @"^\s*(?:[24]\s*[-–]?\s*(?:piece|pc)\b|set effects?\b)",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
     private static IReadOnlyList<string> CandidateValueKeys(

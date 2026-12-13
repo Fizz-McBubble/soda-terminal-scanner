@@ -2,10 +2,10 @@ namespace ZZZScannerHelper;
 
 internal static class ScannerOriginPolicy
 {
-    internal const string DefaultPublicOrigin = "https://soda-terminal-production.up.railway.app";
+    internal const string DefaultPublicOrigin = DomainPublicOrigin;
     internal const string AdditionalOriginFile = "scanner-public-origin.txt";
-    internal const string WorkersPublicOrigin = "https://app.sodaterminal.workers.dev";
     internal const string DomainPublicOrigin = "https://sodaterminal.com";
+    internal const string LocalClientOrigin = "http://127.0.0.1:5173";
 
     internal static string? ReadAdditionalOrigin()
     {
@@ -21,19 +21,26 @@ internal static class ScannerOriginPolicy
 
     internal static bool IsTrustedHttpsOrigin(string? candidate, string? configured)
     {
-        // Railway remains a rollback origin. A legacy one-line package or a new
-        // two-line package may explicitly approve only these reviewed Soda hosts.
+        // The formal domain works without a sidecar, including with old package
+        // configuration. Retired deployment hosts cannot be reauthorized by it.
         if (IsConfiguredHttpsOrigin(candidate, DefaultPublicOrigin)) return true;
         var origins = ParseAdditionalOrigins(configured);
         return origins.Any(origin => IsConfiguredHttpsOrigin(candidate, origin));
+    }
+
+    internal static bool IsAllowedClientOrigin(string? candidate, string? configured)
+    {
+        // The local page is a built-in client origin. Package configuration only
+        // carries the public HTTPS origin and cannot grant any additional origin.
+        return string.Equals(candidate, LocalClientOrigin, StringComparison.Ordinal)
+            || IsTrustedHttpsOrigin(candidate, configured);
     }
 
     internal static string[] ParseAdditionalOrigins(string? configured)
     {
         if (string.IsNullOrWhiteSpace(configured)) return [];
         var origins = configured.TrimEnd('\r', '\n').Split('\n').Select(value => value.TrimEnd('\r')).ToArray();
-        if (origins.Length is < 1 or > 2 || origins.Distinct(StringComparer.Ordinal).Count() != origins.Length ||
-            origins.Any(origin => origin != WorkersPublicOrigin && origin != DomainPublicOrigin)) return [];
+        if (origins.Length != 1 || origins[0] != DomainPublicOrigin) return [];
         return origins;
     }
 

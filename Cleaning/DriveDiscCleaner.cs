@@ -1,5 +1,6 @@
 using ZZZScannerNext.Ocr;
 using ZZZScannerNext.Scanning;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace ZZZScannerNext.Cleaning;
@@ -232,16 +233,31 @@ public sealed partial class DriveDiscCleaner
 
     private (string Name, int Slot) CleanName(string name)
     {
-        var slot = name.FirstOrDefault(c => char.IsDigit(c) && "123456".Contains(c));
-        var simplified = StringMatcher.SimplifyChinese(name, keepChineseAndDigits: true);
-        var textOnly = string.Concat(simplified.Where(c => !char.IsDigit(c)));
-        var match = _wikiData.DiscNames.Match(textOnly);
+        var widthNormalized = name.Normalize(NormalizationForm.FormKC);
+        var slot = widthNormalized.FirstOrDefault(c => c is >= '1' and <= '6');
+        var simplified = StringMatcher.SimplifyChinese(widthNormalized, keepChineseAndDigits: true);
+        var chineseName = string.Concat(simplified.Where(c => !char.IsDigit(c)));
+        var match = _wikiData.DiscNames.Match(chineseName.Length > 0 ? chineseName : widthNormalized);
         return (match.Name, slot == default ? 0 : slot - '0');
     }
 
     private (int Level, int MaxLevel) CleanLevel(string level)
     {
         var raw = level;
+        var widthNormalized = level.Normalize(NormalizationForm.FormKC);
+        if (Regex.IsMatch(widthNormalized, @"^\s*(?:Lv\.?|Level)(?=\s|[0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+        {
+            var english = Regex.Match(widthNormalized,
+                @"^\s*(?:Lv\.?|Level)\s*(?<value>[0-9]{1,2})\s*/\s*(?<cap>[0-9]{1,2})\s*$",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (english.Success
+                && int.TryParse(english.Groups["value"].Value, out var value)
+                && int.TryParse(english.Groups["cap"].Value, out var cap)
+                && cap is 9 or 12 or 15 && value <= cap)
+                return (value, cap);
+            throw new InvalidDataException($"等级识别失败：{raw}");
+        }
+
         level = StringMatcher.NumericToken(level);
         if (TryParseLevel(level, out var parsed))
         {
@@ -307,14 +323,23 @@ public sealed partial class DriveDiscCleaner
         bool allowOneCharacterNumericRepair = false)
     {
         var aliases = mainStat ? _wikiData.StatRules.MainStatAliases : _wikiData.StatRules.SubStatAliases;
-        var normalized = NormalizeStatName(rawStat, aliases);
-        normalized = string.Concat(normalized.Where(character => !char.IsDigit(character)));
+        var englishKey = EnglishStatAliasKey(rawStat);
+        var english = englishKey.Length > 0;
+        var normalized = english
+            ? _wikiData.StatRules.EnglishStatAliases.GetValueOrDefault(englishKey)
+              ?? _wikiData.StatRules.EnglishStatAliases.GetValueOrDefault(englishKey.TrimEnd('%'))
+              ?? string.Empty
+            : NormalizeStatName(rawStat, aliases);
+        if (!english)
+            normalized = string.Concat(normalized.Where(character => !char.IsDigit(character)));
         var candidates = mainStat
             ? _wikiData.StatRules.SlotMainStats.TryGetValue(slot.ToString(), out var slotStats)
                 ? slotStats
                 : _wikiData.StatRules.SlotMainStats.Values.SelectMany(values => values).Distinct().ToList()
             : _wikiData.StatRules.SubStats;
-        if (mainStat && slot is >= 1 and <= 3 && candidates.Count == 1)
+        if (english)
+            candidates = candidates.Where(candidate => candidate == normalized).ToList();
+        if (!english && mainStat && slot is >= 1 and <= 3 && candidates.Count == 1)
         {
             // Upstream's fixed-slot contract is stronger than a damaged OCR label:
             // slots I-III have exactly one legal main stat.
@@ -329,10 +354,10 @@ public sealed partial class DriveDiscCleaner
                 Stat: candidate,
                 LabelScore: StringMatcher.Score(candidate, normalized),
                 ValueEvidence: CandidateValueKeys(source, candidate, token, mainStat, slot)
-                    .Where(source.ContainsKey)
+                    .Where(key => source.ContainsKey(key) && !(englishKey.EndsWith('%') && !token.Contains('%')))
                     .Select(key => IsLegalValue(source[key], token, mainStat ? level : null, allowMissingPercent)
                         ? 2
-                        : allowOneCharacterNumericRepair
+                        : !english && allowOneCharacterNumericRepair
                           && StringMatcher.Score(candidate, normalized) >= 0.45f
                           && IsOneCharacterNumericRepair(source[key], token, mainStat ? level : null, allowMissingPercent)
                             ? 1
@@ -343,7 +368,7 @@ public sealed partial class DriveDiscCleaner
             .ToArray();
 
         var matches = DomainCandidates(allowMissingPercent: false);
-        if (matches.Length == 0 && !token.Contains('%'))
+        if (!english && matches.Length == 0 && !token.Contains('%'))
         {
             matches = DomainCandidates(allowMissingPercent: true);
         }

@@ -4,7 +4,9 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Globalization;
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ZZZScannerNext.Cleaning;
@@ -161,6 +163,138 @@ public sealed partial class ScanController
         }
 
         return count;
+    }
+
+    internal sealed record WrappedEnglishDiscTitle(OcrResult First, OcrResult Second, int Slot)
+    {
+        internal OcrResult Combined => new(Math.Min(First.Score, Second.Score), $"{First.Text.Trim()} {Second.Text.Trim()}");
+
+        internal IReadOnlyList<string> Evidence =>
+        [
+            $"line1={First.Text}", $"line1Confidence={First.Score.ToString("G9", CultureInfo.InvariantCulture)}",
+            $"line2={Second.Text}", $"line2Confidence={Second.Score.ToString("G9", CultureInfo.InvariantCulture)}",
+        ];
+    }
+
+    private static readonly Regex WrappedTitleSlot = new(
+        @"(?:\[\s*(?<slot>[1-6])\s*\]|\(\s*(?<slot>[1-6])\s*\))\s*$",
+        RegexOptions.CultureInvariant);
+
+    internal static bool NeedsWrappedEnglishDiscTitle(OcrResult original, DiscNameMatcher names)
+    {
+        var originalText = original.Text ?? "";
+        return !names.Match(originalText).Accepted
+            || !originalText.Normalize(NormalizationForm.FormKC).Any(character => character is >= '1' and <= '6');
+    }
+
+    internal static WrappedEnglishDiscTitle? TryResolveWrappedEnglishDiscTitle(
+        OcrResult original, DiscNameMatcher names, IReadOnlyList<OcrResult> lines)
+    {
+        const float highConfidence = 0.75f;
+        if (lines.Count != 2 || !NeedsWrappedEnglishDiscTitle(original, names)
+            || lines[0].Score is < highConfidence or > 1 || !float.IsFinite(lines[0].Score)
+            || lines[1].Score is < highConfidence or > 1 || !float.IsFinite(lines[1].Score))
+            return null;
+
+        var first = (lines[0].Text ?? "").Normalize(NormalizationForm.FormKC).Trim();
+        var second = (lines[1].Text ?? "").Normalize(NormalizationForm.FormKC).Trim();
+        var slot = WrappedTitleSlot.Match(second);
+        static bool EnglishText(string text) => text.All(character =>
+            char.IsAsciiLetter(character) || char.IsWhiteSpace(character) || character is '&' or '-' or '\'' or '’');
+        if (!slot.Success || !first.Any(char.IsAsciiLetter) || !EnglishText(first) || !EnglishText(second[..slot.Index]))
+            return null;
+
+        var originalText = original.Text ?? "";
+        var existingSlot = WrappedTitleSlot.Match(originalText.Normalize(NormalizationForm.FormKC));
+        if (existingSlot.Success && existingSlot.Groups["slot"].Value != slot.Groups["slot"].Value) return null;
+
+        var recovery = new WrappedEnglishDiscTitle(lines[0], lines[1], slot.Groups["slot"].Value[0] - '0');
+        var recoveredName = names.Match(recovery.Combined.Text);
+        var existingName = names.Match(originalText);
+        return recoveredName is { Accepted: true, Rule: "exact_versioned_catalog_alias" }
+            && (!existingName.Accepted || existingName.Name == recoveredName.Name) ? recovery : null;
+    }
+
+    internal static IReadOnlyList<CvRect> FindWrappedDiscTitleBands(Bitmap image, CvRect nameRoi, CvRect levelRoi)
+    {
+        // The standard title row misses the lower English line. Inspect only its
+        // left-hand title column, above the next contracted OCR field.
+        var bottom = Math.Min(levelRoi.Top, nameRoi.Top + nameRoi.Height * 12 / 5);
+        var title = CvRect.FromLTRB(nameRoi.Left, nameRoi.Top, nameRoi.Right, bottom);
+        if (title.Width <= 0 || title.Height <= nameRoi.Height
+            || !new CvRect(Point.Empty, image.Size).Contains(title)) return [];
+
+        var requiredPixels = Math.Max(4, title.Width / 20);
+        var minBandHeight = Math.Max(3, nameRoi.Height / 5);
+        var maxBandHeight = nameRoi.Height * 4 / 5;
+        var textBands = new List<(int Top, int Bottom)>(2);
+        var row = new byte[title.Width * 3];
+        var pixels = image.LockBits(title, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+        try
+        {
+            var start = -1;
+            for (var y = 0; y <= title.Height; y++)
+            {
+                var white = 0;
+                if (y < title.Height)
+                {
+                    Marshal.Copy(IntPtr.Add(pixels.Scan0, y * pixels.Stride), row, 0, row.Length);
+                    for (var x = 0; x < row.Length && white < requiredPixels; x += 3)
+                        if (row[x] >= 200 && row[x + 1] >= 200 && row[x + 2] >= 200) white++;
+                }
+                if (white >= requiredPixels)
+                {
+                    if (start < 0) start = y;
+                }
+                else if (start >= 0)
+                {
+                    var height = y - start;
+                    if (height > maxBandHeight) return [];
+                    if (height >= minBandHeight) textBands.Add((title.Top + start, title.Top + y));
+                    start = -1;
+                }
+            }
+        }
+        finally
+        {
+            image.UnlockBits(pixels);
+        }
+
+        if (textBands.Count != 2 || textBands[0].Top >= nameRoi.Bottom
+            || textBands[1].Top <= textBands[0].Bottom) return [];
+        var padding = Math.Max(1, nameRoi.Height / 8);
+        var split = (textBands[0].Bottom + textBands[1].Top) / 2;
+        return
+        [
+            CvRect.FromLTRB(title.Left, Math.Max(title.Top, textBands[0].Top - padding), title.Right,
+                Math.Min(split, textBands[0].Bottom + padding)),
+            CvRect.FromLTRB(title.Left, Math.Max(split, textBands[1].Top - padding), title.Right,
+                Math.Min(title.Bottom, textBands[1].Bottom + padding)),
+        ];
+    }
+
+    private static WrappedEnglishDiscTitle? RecoverWrappedDiscTitle(
+        IOcrRecognizer recognizer, Bitmap image, IReadOnlyList<CvRect> rois, OcrResult original,
+        DiscNameMatcher names, CancellationToken token)
+    {
+        if (recognizer is not PpOcrV6ProcessRecognizer || !NeedsWrappedEnglishDiscTitle(original, names)) return null;
+        var bands = FindWrappedDiscTitleBands(image, rois[0], rois[1]);
+        if (bands.Count != 2) return null;
+        token.ThrowIfCancellationRequested();
+        return TryResolveWrappedEnglishDiscTitle(original, names, recognizer.Recognize(image, bands));
+    }
+
+    private static OcrResult[] WithDiscTitle(IReadOnlyList<OcrResult> ocr, OcrResult title)
+    {
+        var copy = ocr.ToArray();
+        copy[0] = title;
+        return copy;
+    }
+
+    private static void KeepRawDiscTitle(DriveDiscExport? export, IReadOnlyList<OcrResult> rawOcr, WrappedEnglishDiscTitle? recovery)
+    {
+        if (export is not null && recovery is not null)
+            export.RawOcr = string.Join(" | ", rawOcr.Select(row => row.Text));
     }
 
     private static string BuildOcrDetail(DiscCapture capture, IReadOnlyList<OcrResult> ocr)

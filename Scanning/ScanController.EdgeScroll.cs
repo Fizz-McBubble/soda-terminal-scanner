@@ -270,12 +270,10 @@ public sealed partial class ScanController
                 beforeRows,
                 latest.Rows,
                 [(0, 0), (1, 1), (2, 2)]);
-            var leadingPhaseUnchanged = NativeEdgePhaseProbe.Compare(before.Phase, latest.Phase).Stable;
             latestEvidence = EvaluateNativeEdgePosition(
-                before, latest, pixelsPerRow, leadingPhaseUnchanged);
+                before, latest, pixelsPerRow);
             var pixelDelta = ScrollbarDelta(before.Scrollbar, latest.Scrollbar);
-            var frameStable = NativeEdgeFrameStable(previous, latest);
-            var phaseDifference = NativeEdgePhaseProbe.Compare(previous.Phase, latest.Phase);
+            var frameStable = NativeEdgeFrameStable(previous, latest, out var phaseDifference);
             if (settle.Samples == 0 || settle.Samples % 10 == 0)
                 scanLog.WriteEvent("EDGE_PHASE_STABILITY",
                     $"visibleTopLogicalRow={visibleTopLogicalRow}, changedPermille={phaseDifference.ChangedPermille}, maxTileDelta={phaseDifference.MaximumDelta}, gridStable={phaseDifference.Stable}, beforeThumb={previous.Scrollbar.StartY}-{previous.Scrollbar.EndY}, afterThumb={latest.Scrollbar.StartY}-{latest.Scrollbar.EndY}, frameStable={frameStable}");
@@ -337,9 +335,8 @@ public sealed partial class ScanController
             var evidence = EvaluateNativeEdgePosition(
                 before,
                 released,
-                pixelsPerRow,
-                NativeEdgePhaseProbe.Compare(before.Phase, released.Phase).Stable);
-            var frameStable = NativeEdgeFrameStable(latest, released);
+                pixelsPerRow);
+            var frameStable = NativeEdgeFrameStable(latest, released, out _);
             var samePosition = evidence.Strong && evidence.Decision == provisional
                 && frameStable
                 && (provisional != RowAdvanceDecision.NoMove || ScrollbarDelta(before.Scrollbar, released.Scrollbar) == 0);
@@ -383,35 +380,49 @@ public sealed partial class ScanController
             profile.Color("scrollBar"), Math.Max(0, profile.ColorTolerance));
         var phaseBounds = Rectangle.Union(rowRects[0], rowRects[1]);
         phaseBounds.Offset(-bounds.Left, -bounds.Top);
-        using var bitmap = frame.ToBitmap();
-        var phase = NativeEdgePhaseProbe.Capture(bitmap, phaseBounds);
-        captureProbeFrame?.Invoke(bitmap, bounds);
+        var phase = NativeEdgePhaseProbe.Capture(frame, phaseBounds);
+        if (captureProbeFrame is not null)
+        {
+            using var bitmap = frame.ToBitmap();
+            captureProbeFrame(bitmap, bounds);
+        }
         return new NativeEdgeViewport(rows, scrollbar, phase);
     }
 
     private static RowAdvanceEvidence EvaluateNativeEdgePosition(
         NativeEdgeViewport before,
         NativeEdgeViewport after,
-        double pixelsPerRow,
-        bool leadingPhaseUnchangedFromBaseline = false)
+        double pixelsPerRow)
     {
         var verification = VerifyOneRowDown(before.Rows, after.Rows);
         var distance = AverageSignatureDistance(before.Rows, after.Rows, [(0, 0), (1, 1), (2, 2)]);
         var structural = RowAdvanceEvaluator.Evaluate(verification.NoMoveScore,
             verification.OneRowScore, verification.TwoRowScore, distance);
+        var leadingPhaseUnchanged = before.Scrollbar.Found && after.Scrollbar.Found
+            && (before.Scrollbar.EndY - before.Scrollbar.StartY) == (after.Scrollbar.EndY - after.Scrollbar.StartY)
+            && after.Scrollbar.CenterY == before.Scrollbar.CenterY
+            && structural.Decision == RowAdvanceDecision.NoMove
+            && structural.Strong
+            && NativeEdgePhaseProbe.Compare(before.Phase, after.Phase).Stable;
         return NativeEdgePositionPolicy.Resolve(
             structural,
             before.Scrollbar,
             after.Scrollbar,
             pixelsPerRow,
-            leadingPhaseUnchangedFromBaseline);
+            leadingPhaseUnchanged);
     }
 
-    private static bool NativeEdgeFrameStable(NativeEdgeViewport before, NativeEdgeViewport after) =>
-        NativeEdgePhaseProbe.Compare(before.Phase, after.Phase).Stable
-        && before.Scrollbar.Found && after.Scrollbar.Found
-        && before.Scrollbar.StartY == after.Scrollbar.StartY
-        && before.Scrollbar.EndY == after.Scrollbar.EndY;
+    private static bool NativeEdgeFrameStable(
+        NativeEdgeViewport before,
+        NativeEdgeViewport after,
+        out NativeEdgePhaseDifference phaseDifference)
+    {
+        phaseDifference = NativeEdgePhaseProbe.Compare(before.Phase, after.Phase);
+        return phaseDifference.Stable
+            && before.Scrollbar.Found && after.Scrollbar.Found
+            && before.Scrollbar.StartY == after.Scrollbar.StartY
+            && before.Scrollbar.EndY == after.Scrollbar.EndY;
+    }
 
     private static bool UseVerifiedWheelForFullEdgeTarget(GameWindow window, ScanProfile profile, Rectangle listGridRect)
     {

@@ -25,12 +25,16 @@ public sealed class DiscNameMatcher
         var exact = _sets.Where(set => set.Aliases.Contains(normalized, StringComparer.Ordinal)).ToArray();
         if (exact.Length == 1) return new(exact[0].Name, true, 1, "exact_versioned_catalog_alias");
         if (exact.Length > 1) return new(text, false, 1, "ambiguous_catalog_name");
+        // English set names are pinned by stable ID. Never infer a collection
+        // from a partial or a single-edit English OCR label.
+        if (normalized.All(char.IsAsciiLetter))
+            return new(text, false, 0, "unresolved_catalog_name");
 
         var ranked = _sets.Select(set =>
         {
             // Short aliases such as 雪兔/嘉音 are exact-only. One character of
             // a two/three-character nickname is not enough to infer a set.
-            var aliases = set.Aliases.Where(alias => alias.Length >= 4).ToArray();
+            var aliases = set.Aliases.Where(alias => alias.Length >= 4 && !alias.All(char.IsAsciiLetter)).ToArray();
             var score = aliases.Length == 0 ? 0 : aliases.Max(alias => StringMatcher.Score(alias, normalized));
             var singleEdit = normalized.Length >= 3 && aliases.Any(alias =>
                 StringMatcher.Distance(alias, normalized) == 1 && StringMatcher.Score(alias, normalized) >= 0.75f);

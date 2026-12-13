@@ -36,11 +36,15 @@ internal static class DirectForkProgress
     }
 
     // Reuses established native log counters; no observed total means unknown.
-    internal static JsonObject? Read(string log, string? terminalJson, int? previousTotal)
+    internal static JsonObject? Read(string log, string? terminalJson, int? previousTotal, int maxItems = 0)
     {
         var diagnostics = DirectForkDiagnostics.Read(log, terminalJson, previousTotal);
         var counts = diagnostics["counts"]!;
         int? total = counts["total"]?.GetValue<int>();
+        if (maxItems > 0)
+        {
+            total = total.HasValue ? Math.Min(total.Value, maxItems) : maxItems;
+        }
         int? completed = counts["processed"]?.GetValue<int>();
         int? processed = counts["visited"]?.GetValue<int>() ?? completed;
         JsonObject? error = null;
@@ -66,6 +70,7 @@ internal static class DirectForkProgress
                     "game_window_not_foreground" => "游戏已离开前台。请回到驱动仓库后重新扫描，期间保持游戏在前台。",
                     "game_window_not_visible" => "游戏窗口不可见。请恢复窗口，完整显示驱动仓库后重新扫描。",
                     "window_geometry_changed" => "游戏窗口位置、大小或显示缩放发生变化。请将窗口放好并保持大小不变，再重新扫描。",
+                    "input_position_failed" => "鼠标未能移动到目标位置，已停止扫描。请保持游戏可见且位于前台，然后重新扫描。",
                     "ppocrv6_detail_geometry_incompatible" => "当前游戏画面尺寸不兼容。云绝仅有全屏、大尺寸窗口、窗口三种模式，请关闭云端面板后重试；本机版请按扫描指南设置画面。仍失败时请反馈此问题。",
                     "game_window_ambiguous" => "检测到多个游戏窗口。请将本次要扫描的驱动仓库切到前台后重试。",
                     "warehouse_context_lost" => "暂时无法确认驱动仓库画面。请关闭遮挡并保持游戏在前台，再重新扫描。",

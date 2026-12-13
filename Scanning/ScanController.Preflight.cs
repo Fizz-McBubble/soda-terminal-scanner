@@ -17,6 +17,58 @@ namespace ZZZScannerNext.Scanning;
 
 public sealed partial class ScanController
 {
+    private (ScanProfile Profile, bool RequestedFastMode, bool FastModeActive, string FastModeMessage)
+        ResolveScanProfile(ScanOptions options)
+    {
+        var requestedFastMode = options.FastMode;
+        ScanModeDefaults.ApplyFastSafety(options);
+        var fastModeActive = false;
+        var fastModeMessage = "";
+        var profileName = options.ProfileName;
+        if (requestedFastMode)
+        {
+            if (string.IsNullOrWhiteSpace(profileName) || string.Equals(profileName, ScanOptions.DefaultProfileName, StringComparison.OrdinalIgnoreCase))
+            {
+                profileName = ScanOptions.FastProfileName;
+            }
+
+            if (FastOcrTemplateIndex.TryValidateFastModeIndex(options.FastOcrTemplateIndexFile, out var resolvedIndexFile, out var validationMessage))
+            {
+                options.FastOcrAssist = true;
+                options.FastOcrTemplateIndexFile = resolvedIndexFile;
+                fastModeActive = true;
+                fastModeMessage = validationMessage;
+            }
+            else
+            {
+                options.FastOcrAssist = false;
+                if (string.Equals(profileName, ScanOptions.FastProfileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    profileName = ScanOptions.DefaultProfileName;
+                }
+
+                fastModeMessage = validationMessage;
+            }
+        }
+
+        var profile = _profiles.Find(profileName);
+        if (profile is null
+            && requestedFastMode
+            && fastModeActive
+            && string.Equals(profileName, ScanOptions.FastProfileName, StringComparison.OrdinalIgnoreCase))
+        {
+            options.FastOcrAssist = false;
+            fastModeActive = false;
+            fastModeMessage = $"fast scan profile not found: {ScanOptions.FastProfileName}";
+            profileName = ScanOptions.DefaultProfileName;
+            profile = _profiles.ResolveRequired(profileName);
+        }
+
+        profile ??= _profiles.ResolveRequired(profileName);
+
+        return (profile, requestedFastMode, fastModeActive, fastModeMessage);
+    }
+
     private static async Task<VisualPreflightResult> PrepareBackpackAsync(
         GameWindow window,
         ScanProfile profile,

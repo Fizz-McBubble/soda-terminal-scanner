@@ -2,14 +2,14 @@ namespace Soda.Scanner.Core;
 
 public static class ScannerConstants
 {
-    public const string LockedRuntimeVersion = "soda-scanner-zzz-next-ppocrv6-18-rc8-29-local-20261211";
-    public const string LockedReleaseTag = "scanner-runtime-v18.0.0-rc.8.29-local.20261211";
-    public const string LockedAssetName = "soda-scanner-runtime-18-rc8-29-local-20261211-win-x64.zip";
-    public const long LockedAssetSize = 131795005L;
-    public const string LockedAssetSha256 = "290bfa6bf7638d9bf04241d46310bb7127a7271c4dd3ad07a811a1213f79859a";
+    public const string LockedRuntimeVersion = "soda-scanner-zzz-next-ppocrv6-18-rc8-31-local-20261213";
+    public const string LockedReleaseTag = "scanner-runtime-v18.0.0-rc.8.31-local.20261213";
+    public const string LockedAssetName = "soda-scanner-runtime-18-rc8-31-local-20261213-win-x64.zip";
+    public const long LockedAssetSize = 131798314L;
+    public const string LockedAssetSha256 = "ddfc3b25e05cfb349f12886cc16760c44eeb1c4f0e1bc7343e41f5b3dea05a87";
 
     public const string DisplayName = "Soda Terminal · 画面扫描";
-    public const string DisplayVersion = "1.3.4";
+    public const string DisplayVersion = "1.3.7";
     public const string Publisher = "Soda Terminal";
     public const string UninstallRegistryKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\SodaTerminalScanner";
     public const string ProtocolRegistryKeyPath = @"Software\Classes\soda-terminal-scanner";

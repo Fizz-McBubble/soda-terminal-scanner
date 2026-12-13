@@ -31,7 +31,7 @@ internal static partial class DirectForkDiagnostics
     {
         "capture_failed" or "inventory_screen_unreadable" or "unsupported_display_layout" or "inventory_screen_not_detected" => "visual_preflight_failed",
         "direct_fork_terminal_failed" or "scan_failed" => "scanner_failure",
-        _ when code?.StartsWith("direct_fork_exit_", StringComparison.Ordinal) == true => "scanner_exit",
+        _ when code is not null && Regex.IsMatch(code, @"\Adirect_fork_exit_[0-9a-fA-F]{8}\z", RegexOptions.CultureInvariant) => "scanner_exit",
         _ => Contract["codes"]!.AsArray().Any(item => item!.GetValue<string>() == code) ? code! : "unknown"
     };
 
@@ -40,7 +40,7 @@ internal static partial class DirectForkDiagnostics
         "helper_unavailable" or "helper_incompatible" or "helper_pairing_denied" or "runtime_repair_required" => "connection",
         "permission_denied" or "elevation_cancelled" => "permission",
         "game_process_not_found" or "game_window_ambiguous" or "visual_preflight_failed" or "ppocrv6_detail_geometry_incompatible" or "inventory_count_ocr_failed" => "preflight",
-        "game_window_not_foreground" or "game_window_not_visible" or "window_geometry_changed" or "warehouse_context_lost" => "capture",
+        "game_window_not_foreground" or "game_window_not_visible" or "window_geometry_changed" or "warehouse_context_lost" or "input_position_failed" => "capture",
         "scanner_start_failed" or "scan_start_timeout" => "preflight", "scan_progress_timeout" or "panel_capture_timeout" => "capture", "scan_navigation_failed" => "scroll", "ocr_worker_failed" or "duplicate_guard" => "ocr",
         "direct_fork_result_missing" or "direct_fork_partial" or "previous_scan_recovery_failed" or "scan_result_timeout" or "scan_result_read_failed" or "scan_file_invalid" or "scan_no_importable_s_discs" => "result",
         "scan_import_handoff_failed" or "scan_import_failed" => "import",

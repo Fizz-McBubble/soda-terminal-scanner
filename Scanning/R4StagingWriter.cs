@@ -19,7 +19,10 @@ internal sealed record R4ScanRecord(
     string VisualDetailHash,
     string CardPath,
     LockStateEvidence.Combined LockEvidence,
-    DriveDiscParseDiagnostic? ParseDiagnostic = null);
+    DriveDiscParseDiagnostic? ParseDiagnostic = null)
+{
+    internal ScanController.WrappedEnglishDiscTitle? WrappedTitle { get; init; }
+}
 
 internal static partial class R4StagingWriter
 {
@@ -52,11 +55,17 @@ internal static partial class R4StagingWriter
             ["以太伤害加成"] = "ether_dmg"
         };
 
+    internal const string BaseScanConfigIdentity = "zzz-scanner-next-1.0.49-r10c-ppocrv6";
+
+    internal static string ResolveScanConfigIdentity(int maxItems) =>
+        maxItems > 0 ? $"{BaseScanConfigIdentity}:incremental-prefix:{maxItems}" : BaseScanConfigIdentity;
+
     public static async Task<string> WriteAsync(
         string outputDirectory,
         int expectedTotal,
         string viewport,
-        IReadOnlyList<R4ScanRecord> records)
+        IReadOnlyList<R4ScanRecord> records,
+        int maxItems = 0)
     {
         var ordered = records.OrderBy(record => record.Sequence).ToArray();
         if (ordered.Length != expectedTotal
@@ -68,6 +77,7 @@ internal static partial class R4StagingWriter
         var catalog = await LoadCatalogAsync();
         var now = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
         var batchId = $"scanner-r10c-{DateTimeOffset.UtcNow:yyyyMMddTHHmmssfffZ}";
+        var scanConfigIdentity = ResolveScanConfigIdentity(maxItems);
         var items = ordered.Select(record => BuildItem(record, batchId, now, catalog)).ToArray();
         if (items.Select(item => (string)item["sourceIdentity"]!).Distinct(StringComparer.Ordinal).Count() != expectedTotal)
         {
@@ -104,7 +114,7 @@ internal static partial class R4StagingWriter
             ["sourceReport"] = "scan.log",
             ["total"] = expectedTotal,
             ["gameVersion"] = catalog.GameVersion,
-            ["scanConfigIdentity"] = "zzz-scanner-next-1.0.49-r10c-ppocrv6",
+            ["scanConfigIdentity"] = scanConfigIdentity,
             ["viewport"] = viewport,
             ["legacyAdapter"] = null
         };
@@ -116,7 +126,7 @@ internal static partial class R4StagingWriter
             ["capturedTotal"] = items.Length,
             ["uniqueItemCount"] = expectedTotal,
             ["gameVersion"] = catalog.GameVersion,
-            ["scanConfigIdentity"] = "zzz-scanner-next-1.0.49-r10c-ppocrv6",
+            ["scanConfigIdentity"] = scanConfigIdentity,
             ["viewport"] = viewport,
             ["payloadHash"] = ContentHash(payloadIdentity),
             ["sourceHash"] = ContentHash(sourceIdentity)
@@ -207,7 +217,11 @@ internal static partial class R4StagingWriter
     {
         var export = record.Export;
         var rawSet = record.Ocr.ElementAtOrDefault(0);
-        var nameMatch = catalog.Names.Match(rawSet.Text);
+        var recovered = record.WrappedTitle is { } title
+            ? ScanController.TryResolveWrappedEnglishDiscTitle(rawSet, catalog.Names, [title.First, title.Second])
+            : null;
+        if (recovered?.Slot != (export?.Slot ?? record.ParseDiagnostic?.Slot)) recovered = null;
+        var nameMatch = catalog.Names.Match(recovered?.Combined.Text ?? rawSet.Text);
         var set = nameMatch.Accepted
             ? catalog.Sets.Single(candidate => candidate.Name == nameMatch.Name)
             : null;
@@ -273,7 +287,8 @@ internal static partial class R4StagingWriter
         var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sourceIdentity))).ToLowerInvariant()[..24];
         var fields = new Dictionary<string, object?>
         {
-            ["setName"] = Field(rawSet.Text, set?.Name, set is null ? "low" : "high", nameMatch.Rule),
+            ["setName"] = Field(rawSet.Text, set?.Name, set is null ? "low" : "high", nameMatch.Rule,
+                recovered?.Evidence, recovered is null ? "upstream-detail-roi" : "ppocrv6-wrapped-title-rois"),
             ["slot"] = Field(inferredSlot?.ToString(CultureInfo.InvariantCulture) ?? "", inferredSlot, inferredSlot is null ? "low" : "high", inferredSlot == export?.Slot ? "upstream_slot_pattern" : "ppocrv6_domain_diagnostic"),
             ["level"] = Field(record.Ocr.ElementAtOrDefault(1).Text, export?.Level, export is null ? "low" : "high", "rarity_level_pattern"),
             ["mainStat"] = Field(record.Ocr.ElementAtOrDefault(2).Text, mainKey, mainKey is null ? "low" : "high", "exact_stat_catalog", parserRoot?.Field == "mainStat" ? parserEvidence : null),
