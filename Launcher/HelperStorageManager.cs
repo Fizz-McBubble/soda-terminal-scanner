@@ -27,7 +27,7 @@ internal sealed class HelperStorageManager
     {
         var configured = Environment.GetEnvironmentVariable(DataRootEnvironmentVariable);
         return string.IsNullOrWhiteSpace(configured)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SodaTerminal", "Scanner")
+            ? new Soda.Installation.ManagedInstallLocation(Soda.Installation.ManagedInstallLocation.Scanner).Root
             : configured;
     }
 

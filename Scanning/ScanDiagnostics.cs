@@ -231,9 +231,11 @@ internal static class ScanDiagnosticDetails
         string observationPhase,
         int settleSamples,
         double settleElapsedMilliseconds,
-        string reason)
+        string reason,
+        int? scrollbarDeltaPixels = null,
+        double scrollbarPixelsPerRow = 0)
     {
-        return new Dictionary<string, object?>
+        var details = new Dictionary<string, object?>
         {
             ["phase"] = "row_scroll",
             ["direction"] = direction,
@@ -252,8 +254,17 @@ internal static class ScanDiagnosticDetails
             ["observationPhase"] = observationPhase,
             ["settleSamples"] = settleSamples,
             ["settleElapsedMs"] = Math.Round(settleElapsedMilliseconds, 1),
+            ["elapsedMs"] = (long)Math.Round(settleElapsedMilliseconds),
             ["reason"] = reason
         };
+        if (scrollbarDeltaPixels is int delta)
+        {
+            details["scrollbarDeltaPixels"] = Math.Min(Math.Abs((long)delta), 20000);
+            details["scrollbarDirection"] = delta == 0 ? "stationary" : delta > 0 ? direction : direction == "down" ? "up" : "down";
+        }
+        if (scrollbarPixelsPerRow > 0 && scrollbarPixelsPerRow <= 20000)
+            details["scrollbarPixelsPerRowMilli"] = (long)Math.Round(scrollbarPixelsPerRow * 1000);
+        return details;
     }
 
     public static IReadOnlyDictionary<string, object?>? FromException(Exception exception)

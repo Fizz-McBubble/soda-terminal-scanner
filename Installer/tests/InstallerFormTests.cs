@@ -135,10 +135,10 @@ internal static class InstallerFormTests
                     foreach (Control control in panel.Controls)
                         Check(control.Right <= panel.Width && control.Bottom <= panel.Height);
                     Check(panel.Bottom <= form.Controls.OfType<Button>().Min(b => b.Top));
-                    Check(panel.Controls.OfType<TextBox>().Single().ReadOnly);
-                    Check(panel.Controls.OfType<TextBox>().Single().Visible);
-                    Check(panel.Controls.OfType<TextBox>().Single().ScrollBars == ScrollBars.None);
-                    Check(!panel.Controls.OfType<TextBox>().Single().TabStop && panel.Controls.OfType<TextBox>().Single().SelectionLength == 0);
+                    Check(!panel.Controls.OfType<TextBoxBase>().Any() && !panel.Controls.OfType<Soda.Installation.InstallLocationRow>().Single().Controls.OfType<TextBoxBase>().Any());
+                    Check(panel.Controls.OfType<Soda.Installation.InstallDetails>().Single().Visible);
+                    Check(panel.Controls.OfType<Soda.Installation.InstallDetails>().Single().VerticalScroll.Visible == false);
+                    Check(!panel.Controls.OfType<Soda.Installation.InstallDetails>().Single().TabStop && !panel.Controls.OfType<Soda.Installation.InstallDetails>().Single().CanSelect);
                     Check(!panel.Controls.OfType<LinkLabel>().Any());
                     using (var bitmap = new Bitmap(form.Width, form.Height))
                     {
@@ -159,7 +159,7 @@ internal static class InstallerFormTests
                     var called = false;
                     using var form = NewForm(Path.Combine(root, "details-update-" + failure), _ => { called = true; return pending.Task; });
                     ShowHidden(form); PumpUntil(() => called);
-                    var details = form.Controls.OfType<Panel>().Single().Controls.OfType<TextBox>().Single();
+                    var details = form.Controls.OfType<Panel>().Single().Controls.OfType<Soda.Installation.InstallDetails>().Single();
                     Check(details.Visible);
                     if (failure)
                     {

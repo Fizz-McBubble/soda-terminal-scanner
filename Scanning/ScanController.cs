@@ -17,31 +17,6 @@ namespace ZZZScannerNext.Scanning;
 
 public sealed partial class ScanController
 {
-    private const int PanelChangeTolerance = 8;
-    private const int PanelStrongChangeTolerance = PanelChangeTolerance * 2;
-    private const int PanelStableTolerance = 4;
-    private const double MinReliablePanelChangeMs = 25.0;
-    private const int ListMovementTolerance = 6;
-    private const int ListStableTolerance = 4;
-    private const int ScrollMaxSmallTicks = 6;
-    private const int VerifiedScrollTransactionLimit = 2;
-    private const int VerifiedScrollDetentBurstCount = 1;
-    private const int VerifiedScrollDetentBurstIntervalMs = 20;
-    private const int VerifiedScrollHoverSettleMilliseconds = 40;
-    private const int VerifiedScrollReleaseSamples = 6;
-    private const int VerifiedScrollReleaseStableFrames = 2;
-    private const int SignatureColumns = 8;
-    private const int SignatureRows = 4;
-
-    private readonly ScanProfileFile _profiles;
-    private readonly WikiData _wikiData;
-
-    public ScanController(ScanProfileFile profiles, WikiData wikiData)
-    {
-        _profiles = profiles;
-        _wikiData = wikiData;
-    }
-
     public async Task<ScanSessionResult> ScanAsync(
         ScanOptions options,
         IProgress<ScanProgress> progress,
@@ -54,8 +29,9 @@ public sealed partial class ScanController
         var results = new ConcurrentBag<DriveDiscExport>();
         var r4Records = new ConcurrentDictionary<int, R4ScanRecord>();
         int? observedTotal = null;
+        TraversalPositionGuard? markPosition = null;
         string viewport = "unknown";
-        var ocrWorkerCount = ResolveOcrWorkerCount(options);
+        var ocrWorkerCount = options.MarkPlan is null ? ResolveOcrWorkerCount(options) : 1;
         var ocrIntraOpThreads = ResolveOcrIntraOpThreads(options, ocrWorkerCount);
         var requestedQueueCapacity = Math.Max(1, options.OcrQueueCapacity);
         var queueCapacity = Math.Max(ocrWorkerCount * Math.Max(1, options.OcrBatchSize) * 4, requestedQueueCapacity);
@@ -154,6 +130,9 @@ public sealed partial class ScanController
             // Inactive fullscreen clients can temporarily report 0x0. Validate
             // the restored content size before preflight can send game input.
             ppOcrGeometry?.EnsureCompatible(profile, window.ClientScreenRect.Size, window.IsCloud);
+            if (options.MarkPlan is not null && (window.IsCloud || window.ClientScreenRect.Size != new Size(1920, 1080)
+                || profile.VisibleColumns != 9 || profile.VisibleRows != 4))
+                throw new InvalidDataException("mark_geometry_unsupported");
             window.BindCaptureContext();
             window.ConfigureCaptureMode(options.CaptureMode, scanLog.Write);
 
@@ -217,6 +196,12 @@ public sealed partial class ScanController
 
                 var shiftedVisualEnvironment = preflight.Anchor.TransformClass != VisualTransformClass.Neutral;
                 observedTotal = preflight.InventoryCount;
+                if (options.MarkPlan is { } requested && observedTotal != requested.WarehouseCount)
+                {
+                    var receipt = Path.Combine(outputDir, "disc-mark-result.json");
+                    await File.WriteAllTextAsync(receipt, requested.Receipt("changed").ToJsonString(), linked.Token);
+                    return new ScanSessionResult { OutputDirectory = outputDir, ExportFile = receipt, Diagnostics = sessionDiagnostics };
+                }
                 if (shiftedVisualEnvironment && options.FastOcrAssist)
                 {
                     options.FastOcrAssist = false;
@@ -255,7 +240,17 @@ public sealed partial class ScanController
                     warehousePolicy,
                     inventoryRecognizer,
                     scanLog);
-                window.ConfigureInputGuard(contextGuard.EnsureHealthy);
+                if (options.MarkPlan is null) window.ConfigureInputGuard(contextGuard.EnsureHealthy);
+                else
+                {
+                    var stopFile = Path.GetFullPath(Path.Combine(outputDir, "..", "disc-mark-stop"));
+                    window.ConfigureInputGuard(() =>
+                    {
+                        if (File.Exists(stopFile) || (GetAsyncKeyState(0x1B) & 0x8000) != 0)
+                            throw new OperationCanceledException("mark_interrupted");
+                        contextGuard.EnsureHealthy();
+                    });
+                }
                 window.LeftClick(window.ToScreenPoint(profile.Point("driveDiscTab")));
                 await Task.Delay(profile.ClickDelayMs, linked.Token);
                 await ResetListToTopAsync(window, profile, progress, counters, scanLog, preflight.InventoryCount, linked.Token);
@@ -267,7 +262,25 @@ public sealed partial class ScanController
                 var normalizedRetryEnabled = shiftedVisualEnvironment || options.OcrEngine == OcrEngine.PpOcrV6;
                 ocrWorkers = StartOcrWorkers(queue, ocrResults, outputDir, options, scanLog, ocrWorkerCount, ocrIntraOpThreads, counters, ocrDiagnostics, ocrShadowDataset, fastOcrShadow, fastOcrAssist, fastOcrAssistRecorder, normalizedRetryEnabled, window.IsCloud, linked);
                 resultConsumer = StartGuardedOcrTask(() => ConsumeOcrResults(ocrResults, results, r4Records, counters, outputDir, progress, scanLog, options, linked), linked);
-                await ProduceCapturesAsync(window, profile, queue, options, runtimeState, counters, progress, scanLog, preflight.InventoryCount, traversalMode, linked.Token);
+                if (options.MarkPlan is { } markPlan)
+                {
+                    // Reuse the ordinary first-cell selection witness, but queue only the origin.
+                    // No warehouse producer or import manifest runs on this path.
+                    var panel = window.ToScreenRectangle(profile.Rectangle("detailPanel"));
+                    var grid = ProfileRectangleOrFallback(window, profile, "listGridRect", BuildListGridFallback(window, profile, 4, 9));
+                    await WaitForListStableAsync(window, profile, grid, scanLog, linked.Token);
+                    markPosition = new TraversalPositionGuard(window, profile, scanLog, markPlan.WarehouseCount > 36, linked.Token);
+                    markPosition.BindVerifiedPosition(1);
+                    options.MaxItems = 1;
+                    await ScanVisualRowAsync(window, profile, queue, options, runtimeState, counters, progress, scanLog,
+                        profile.Point("driveDiscOffset"), profile.Point("driveDiscStep"), panel, BuildRois(window, profile, panel),
+                        window.ToScreenPoint(profile.Point("statBackgroundOffset"), clientToScreen: false), profile.Color("statRowBackground"),
+                        pass: 1, row: 1, isBottom: false, maxColumns: Math.Min(2, markPlan.WarehouseCount), logicalRow: 1,
+                        treatBlankAsEnd: false, panelChangeProbeRect: ProfileRectangleOrFallback(window, profile, "panelChangeProbeRect", panel),
+                        token: linked.Token, enforceSafeBand: true);
+                }
+                else
+                    await ProduceCapturesAsync(window, profile, queue, options, runtimeState, counters, progress, scanLog, preflight.InventoryCount, traversalMode, linked.Token);
                 captureCompleted = true;
                 Report(progress, counters, "截图采集完成，后台 OCR 正在收尾。");
             }
@@ -332,6 +345,23 @@ public sealed partial class ScanController
             }
 
             await resultConsumer;
+            if (options.MarkPlan is { } plan)
+            {
+                if (!captureCompleted || pendingException is not null || ocrException is not null ||
+                    linked.IsCancellationRequested || !string.IsNullOrEmpty(counters.StopReason) || markPosition is null ||
+                    counters.Visited != 1 || counters.Queued != 1 || counters.Completed != 1 ||
+                    counters.Failed != 0 || r4Records.Count != 1)
+                    throw new InvalidDataException("mark_origin_unavailable");
+
+                await SupplementGameMarksAsync(plan, window, profile, options, markPosition, scanLog,
+                    outputDir, observedTotal!.Value, r4Records.Values.Single(), linked.Token);
+                return new ScanSessionResult
+                {
+                    OutputDirectory = outputDir, ExportFile = Path.Combine(outputDir, "disc-mark-result.json"),
+                    Visited = counters.Visited, Queued = counters.Queued, Completed = counters.Completed,
+                    Diagnostics = sessionDiagnostics
+                };
+            }
             if (drainingQueuedOcrAfterFailure)
             {
                 var remaining = Math.Max(0, Volatile.Read(ref counters.Queued) - Volatile.Read(ref counters.Completed) - Volatile.Read(ref counters.Failed));
@@ -350,10 +380,13 @@ public sealed partial class ScanController
         }
         finally
         {
+            markPosition?.Dispose();
             fastOcrAssistRecorder?.Dispose();
             if (resourceMonitor is not null) await resourceMonitor.StopAsync();
         }
 
+        if (options.MarkPlan is not null)
+            throw pendingException ?? ocrException ?? new InvalidDataException("mark_interrupted");
         var ordered = results.OrderBy(x => x.Index).ToList();
         var terminationCode = Volatile.Read(ref counters.StopReason) ?? "";
         var partial = pendingException is not null

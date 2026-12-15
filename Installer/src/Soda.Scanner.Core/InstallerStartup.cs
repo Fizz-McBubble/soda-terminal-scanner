@@ -10,7 +10,23 @@ public static class InstallerStartup
         if (RegistrationIdentity.UninstallOwned(productIdentity, root))
             return productIdentity!.Values["DisplayVersion"].Value as string;
         var pointer = PointerStore.ReadValidated(Path.Combine(root, "active.json"), root);
-        if (pointer?.Version == ScannerConstants.LockedRuntimeVersion) return ScannerConstants.DisplayVersion;
+        // The 1.3.8 and 1.3.9 setups share the same runtime. Without a trusted
+        // registration, recognize the earlier package only by its pinned uninstaller.
+        if (pointer?.Version == ScannerConstants.LockedRuntimeVersion)
+        {
+            try
+            {
+                var file = new FileInfo(FileSystemSafety.SafePath(root, ScannerConstants.UninstallExecutableName));
+                if (file.Exists && !file.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                {
+                    var earlier = LegacyRuntimeCatalog.KnownStubs.FirstOrDefault(stub => stub.Version == "1.3.8");
+                    if (earlier?.Size == file.Length && string.Equals(earlier.Sha256, Sha256Util.ComputeFileSha256(file.FullName), StringComparison.OrdinalIgnoreCase))
+                        return earlier.Version;
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            return ScannerConstants.DisplayVersion;
+        }
         if (pointer?.Version == LegacyRuntimeCatalog.Published133Version) return "1.3.3";
         if (pointer?.Version == LegacyRuntimeCatalog.Published132Version) return "1.3.2";
         if (pointer?.Version == LegacyRuntimeCatalog.Published131Version) return "1.3.1";

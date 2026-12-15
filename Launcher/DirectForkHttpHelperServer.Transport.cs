@@ -75,7 +75,7 @@ internal static partial class Program
 
                 if (context.Request.HttpMethod == "GET" && path == "/api/health")
                 {
-                    await JsonAsync(context.Response, 200, new JsonObject { ["ok"] = true, ["binding"] = $"127.0.0.1:{Port}", ["accountWriteEnabled"] = false, ["importAccess"] = false }, token);
+                    await JsonAsync(context.Response, 200, new JsonObject { ["ok"] = true, ["binding"] = $"127.0.0.1:{Port}", ["discMarkVersion"] = 2, ["accountWriteEnabled"] = false, ["importAccess"] = false }, token);
                     return;
                 }
                 if (context.Request.HttpMethod == "GET" && path == "/api/snapshot")
@@ -98,6 +98,23 @@ internal static partial class Program
                     await _initialization.WaitAsync(token);
                     RefreshRuntime();
                     await NodeAsync(context.Response, 200, Snapshot(), token);
+                    return;
+                }
+                if (context.Request.HttpMethod == "POST" && path.StartsWith("/api/marks/stop/", StringComparison.Ordinal))
+                {
+                    bool stopped;
+                    lock (_gate)
+                    {
+                        stopped = _markRoot is not null && _jobs.IsBusy &&
+                            path == "/api/marks/stop/" + _snapshot["discMarks"]?["id"]?.GetValue<string>();
+                        if (stopped) StopDirectFork();
+                    }
+                    await JsonAsync(context.Response, stopped ? 200 : 409, new JsonObject { ["stopped"] = stopped }, token);
+                    return;
+                }
+                if (context.Request.HttpMethod == "POST" && path == "/api/marks")
+                {
+                    await StartMarksAsync(context, token);
                     return;
                 }
                 if (context.Request.HttpMethod == "POST" && path == "/api/start")

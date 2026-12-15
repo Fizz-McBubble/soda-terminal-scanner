@@ -49,7 +49,7 @@ public sealed partial class ScanController
         // Observe the current row at its existing pointer position. Releasing
         // before this baseline would create an unnecessary out/in/out detour.
         // The post-wheel release proof below remains mandatory.
-        var beforeViewport = CaptureViewportSignatures(window, listGridRect, rowSignatureRects);
+        var beforeViewport = CaptureViewportSignatures(window, profile, listGridRect, rowSignatureRects.Count);
         var beforeGrid = beforeViewport.Grid;
         var beforeRows = beforeViewport.Rows;
         var beforeScrollbar = CaptureScrollbarThumbProbe(window, profile);
@@ -62,6 +62,7 @@ public sealed partial class ScanController
         var settleStartedTicks = new HashSet<int>();
         scanLog.WriteEvent(startEvent, $"direction={direction}, fromTop={visibleTopLogicalRow}, toTop={targetTop}, maxVisibleTop={maxVisibleTop}, delta={delta}, inputMode=standard_detent_hold, detentsPerTick={VerifiedScrollDetentBurstCount}, detentIntervalMs={VerifiedScrollDetentBurstIntervalMs}, hoverSettleMs={VerifiedScrollHoverSettleMilliseconds}, releaseSamples={VerifiedScrollReleaseSamples}, configuredScrollWheelDelta={profile.ScrollWheelDelta}, configuredScrollTickDelta={profile.ScrollTickDelta}, maxTicks={maxTicks}, samplesPerTick={RowScrollCoordinator.MaximumSamplesPerTick}, scrollTickDelayMs={effectiveScrollTickDelayMs}, wheelPoint={wheelPoint}, neutralPoint={neutralPoint}");
 
+        var hover = new RowHoverRelease();
         var result = await RowScrollCoordinator.RunAsync(
             maxTicks,
             scrollAcceptMode,
@@ -69,6 +70,7 @@ public sealed partial class ScanController
             async (tick, cancellationToken) =>
             {
                 scanLog.WriteEvent(tickEvent, $"direction={direction}, fromTop={visibleTopLogicalRow}, toTop={targetTop}, tick={tick}/{maxTicks}, delta={delta}, detents={VerifiedScrollDetentBurstCount}, intervalMs={VerifiedScrollDetentBurstIntervalMs}");
+                hover = new RowHoverRelease();
                 window.MoveCursor(wheelPoint);
                 await Task.Delay(VerifiedScrollHoverSettleMilliseconds, cancellationToken);
                 for (var detent = 1; detent <= VerifiedScrollDetentBurstCount; detent++)
@@ -98,7 +100,7 @@ public sealed partial class ScanController
                 }
 
                 var signatureWatch = Stopwatch.StartNew();
-                latestViewport = CaptureViewportSignatures(window, listGridRect, rowSignatureRects);
+                latestViewport = CaptureViewportSignatures(window, profile, listGridRect, rowSignatureRects.Count);
                 signatureWatch.Stop();
                 signatureMilliseconds += signatureWatch.Elapsed.TotalMilliseconds;
                 var movedDistance = SignatureDistance(beforeGrid, latestViewport.Grid);
@@ -133,7 +135,21 @@ public sealed partial class ScanController
                     };
                 }
 
+                if (hover.Released && evidence.Decision == RowAdvanceDecision.NoMove
+                    && (beforeScrollbar.StartY != scrollbar.StartY || beforeScrollbar.EndY != scrollbar.EndY
+                        || !structuralEvidence.Strong || structuralEvidence.Decision != RowAdvanceDecision.NoMove))
+                {
+                    // A second wheel tick still needs the original thumb and grid back.
+                    evidence = evidence with { Decision = RowAdvanceDecision.Ambiguous, Strong = false,
+                        Reason = "scrollbar_grid_movement_conflict" };
+                }
                 var observation = new RowScrollObservation(evidence, frameDistance, directionalScrollbarDelta);
+                if (!upward && hover.Observe(phase, observation, structuralEvidence, scrollbarPixelsPerRow))
+                {
+                    window.MoveCursor(neutralPoint);
+                    observation = observation with { HoverReleasedNow = true };
+                    scanLog.WriteEvent("ROW_SCROLL_NEUTRAL_RECHECK", $"tick={tick}, sample={sample}");
+                }
                 var sampleLimit = phase == RowScrollPhase.FastProbe
                     ? RowScrollCoordinator.MaximumSamplesPerTick.ToString()
                     : "settle";
@@ -189,7 +205,7 @@ public sealed partial class ScanController
             {
                 await Task.Delay(pollMilliseconds, token);
                 var signatureWatch = Stopwatch.StartNew();
-                var releasedViewport = CaptureViewportSignatures(window, listGridRect, rowSignatureRects);
+                var releasedViewport = CaptureViewportSignatures(window, profile, listGridRect, rowSignatureRects.Count);
                 signatureWatch.Stop();
                 signatureMilliseconds += signatureWatch.Elapsed.TotalMilliseconds;
                 var movedDistance = SignatureDistance(beforeGrid, releasedViewport.Grid);
@@ -257,7 +273,7 @@ public sealed partial class ScanController
             scanLog.WriteEvent("ROW_SCROLL_RELEASE_RECLASSIFIED", $"direction={direction}, fromTop={visibleTopLogicalRow}, requestedToTop={targetTop}, provisionalDecision={provisionalEvidence.Decision}, finalDecision={evidence.Decision}, movedDistance={evidence.MovedDistance}, frameDistance={finalObservation.FrameDistance}, scores=0:{evidence.NoMoveScore}|1:{evidence.OneRowScore}|2:{evidence.TwoRowScore}, reason={evidence.Reason}");
         }
 
-        var observationPhase = provisionalAccepted ? "PostCursorRelease" : result.Phase.ToString();
+        var observationPhase = provisionalAccepted || hover.Released ? "PostCursorRelease" : result.Phase.ToString();
         var details = ScanDiagnosticDetails.RowScroll(
             direction,
             result.Tick,
@@ -275,7 +291,9 @@ public sealed partial class ScanController
             observationPhase,
             result.SettleSamples,
             result.SettleElapsedMilliseconds,
-            evidence.Reason);
+            evidence.Reason,
+            finalObservation.ScrollbarPixelDelta,
+            scrollbarPixelsPerRow);
         scanLog.WriteEvent("ROW_SCROLL_TIMING", $"direction={direction}, phase={observationPhase}, fromTop={visibleTopLogicalRow}, toTop={targetTop}, tick={result.Tick}/{maxTicks}, scroll_tick_wait_ms={wheelWaitMilliseconds:F1}, list_stable_ms={Math.Max(0, totalWatch.Elapsed.TotalMilliseconds - wheelWaitMilliseconds - signatureMilliseconds):F1}, row_signature_ms={signatureMilliseconds:F1}, settle_samples={result.SettleSamples}, settle_elapsed_ms={result.SettleElapsedMilliseconds:F1}, post_scroll_viewport_ms={totalWatch.Elapsed.TotalMilliseconds:F1}");
 
         if (!provisionalAccepted)
@@ -370,40 +388,18 @@ public sealed partial class ScanController
         return DriveDiscSelectionGeometry.Probe(clickPoint, window.ClientScreenRect, profile);
     }
 
-    private static RowVisualSignature[] CaptureRowSignatures(GameWindow window, IReadOnlyList<Rectangle> rowSignatureRects)
+    private static RowVisualSignature[] CaptureRowSignatures(
+        GameWindow window, ScanProfile profile, Rectangle bounds, int rowCount)
     {
-        var signatures = new RowVisualSignature[rowSignatureRects.Count];
-        if (rowSignatureRects.Count == 0)
-        {
-            return signatures;
-        }
-
-        var bounds = rowSignatureRects[0];
-        for (var i = 1; i < rowSignatureRects.Count; i++)
-        {
-            bounds = Rectangle.Union(bounds, rowSignatureRects[i]);
-        }
-
         using var image = window.CaptureFrame(bounds);
-        for (var i = 0; i < signatures.Length; i++)
-        {
-            var rect = rowSignatureRects[i];
-            signatures[i] = RowVisualSignatureExtractor.Create(image, new Rectangle(rect.Left - bounds.Left, rect.Top - bounds.Top, rect.Width, rect.Height));
-        }
-
-        return signatures;
+        return DriveDiscSelectionGeometry.ReadRows(image, bounds, window.ClientScreenRect, profile, rowCount);
     }
 
-    private static ViewportSignatures CaptureViewportSignatures(GameWindow window, Rectangle listGridRect, IReadOnlyList<Rectangle> rowSignatureRects)
+    private static ViewportSignatures CaptureViewportSignatures(
+        GameWindow window, ScanProfile profile, Rectangle listGridRect, int rowCount)
     {
         using var image = window.CaptureFrame(listGridRect);
-        var rows = new RowVisualSignature[rowSignatureRects.Count];
-        for (var i = 0; i < rows.Length; i++)
-        {
-            var rect = rowSignatureRects[i];
-            rows[i] = RowVisualSignatureExtractor.Create(image, new Rectangle(rect.Left - listGridRect.Left, rect.Top - listGridRect.Top, rect.Width, rect.Height));
-        }
-
+        var rows = DriveDiscSelectionGeometry.ReadRows(image, listGridRect, window.ClientScreenRect, profile, rowCount);
         return new ViewportSignatures(
             CreateSignature(image, new Rectangle(System.Drawing.Point.Empty, image.Size)),
             rows);

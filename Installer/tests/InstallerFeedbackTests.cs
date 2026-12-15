@@ -84,6 +84,13 @@ internal static class InstallerFeedbackTests
                         englishForm.ShowInTaskbar = false; englishForm.StartPosition = FormStartPosition.Manual;
                         englishForm.Location = new Point(-32000, -32000); englishForm.Opacity = 0; englishForm.Show();
                         Check(englishForm.Text == "Soda Terminal · Screen Scan" && Button(englishForm, "Install")?.Visible == true, "native_english_screen_scan_setup_controls");
+        var details = englishForm.Controls.OfType<Panel>().Single().Controls.OfType<Soda.Installation.InstallDetails>().Single();
+        Check(details.VerticalScroll.Visible == false, "short_english_scanner_details_fit");
+        var initial = details.Text;
+        details.Text = string.Join("\r\n", Enumerable.Repeat("Diagnostic message", 12));
+        Check(details.VerticalScroll.Visible, "overflow_can_scroll");
+        details.Text = initial;
+        Check(details.VerticalScroll.Visible == false, "short_details_reclaim_width");
                         Capture(englishForm, Path.Combine(root, "screen-scan-en-setup.png"));
                         englishForm.ApplyRenderFixture("error");
                         Capture(englishForm, Path.Combine(root, "screen-scan-en-error.png"));
@@ -99,6 +106,21 @@ internal static class InstallerFeedbackTests
                     {
                         NativeUi.Configure(["--lang", "zh-CN"]);
                         Environment.SetEnvironmentVariable("SODA_NATIVE_UI_LANGUAGE", originalLocale);
+                    }
+                    var upgradeRoot = Path.Combine(uiRoot, "screen-scan");
+                    Directory.CreateDirectory(Path.Combine(upgradeRoot, "versions"));
+                    PointerStore.WritePointerAtomic(Path.Combine(upgradeRoot, "active.json"),
+                        new PointerInfo { Version = LegacyRuntimeCatalog.Version, Path = Path.Combine(upgradeRoot, "versions", LegacyRuntimeCatalog.Version) });
+                    using (var upgrade = new InstallerForm(upgradeRoot, ScannerConstants.DefaultPublicOrigin, true, true, null, false))
+                    {
+                        upgrade.ShowInTaskbar = false; upgrade.StartPosition = FormStartPosition.Manual;
+                        upgrade.Location = new Point(-32000, -32000); upgrade.Opacity = 0; upgrade.Show();
+                        var pane = upgrade.Controls.OfType<Panel>().Single();
+                        var row = pane.Controls.OfType<Soda.Installation.InstallLocationRow>().Single();
+                        Check(!row.Choosing && !row.Controls.OfType<TextBoxBase>().Any() && row.Controls.OfType<Button>().Count(b => b.Visible) == 2,
+                            "readonly_upgrade_location_actions");
+                        Check(Button(upgrade, "升级安装")?.Visible == true, "upgrade_shows_primary_action");
+                        Capture(upgrade, Path.Combine(root, "screen-scan-upgrade.png"));
                     }
                     foreach (var (scale, priorInstallation) in new[] { (1f, false), (1.5f, false), (2f, false), (2f, true) })
                     {
@@ -119,7 +141,7 @@ internal static class InstallerFeedbackTests
                         Pump(() => Button(form, "重试")?.Enabled == true);
                         Check(browserCalls == 0 && clipboardCalls == 0 && saveCalls == 0, "no_automatic_feedback_" + scale);
                         var panel = form.Controls.OfType<Panel>().Single();
-                        var detail = panel.Controls.OfType<TextBox>().Single();
+                        var detail = panel.Controls.OfType<Soda.Installation.InstallDetails>().Single();
                         Check(!detail.Text.Contains("private") && detail.Text.Contains("尚未发送"), "safe_failure_detail_" + scale);
                         var local = JsonSerializer.Deserialize<InstallerFeedbackReport>(File.ReadAllText(Path.Combine(scenario, "installer-diagnostics", "latest.json")))!;
                         Check(local.Code == "installer_local_operation_failed", "safe_failure_projection_" + scale);

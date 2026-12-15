@@ -134,6 +134,10 @@ internal static partial class Program
                     .Where(directory => Path.GetFileName(directory).StartsWith("live-", StringComparison.Ordinal) ||
                         File.Exists(Path.Combine(directory, "scan.log")) || File.Exists(Path.Combine(directory, "scan-once-result.json")) ||
                         File.Exists(Path.Combine(directory, "scanner-r10c-r4-staging.json")))
+                    // A supplement run captures the inventory *before* applying marks.
+                    // Neither that snapshot nor its parent is an import task.
+                    .Where(directory => !File.Exists(Path.Combine(directory, "disc-mark-request.json")) &&
+                        !File.Exists(Path.Combine(directory, "..", "disc-mark-request.json")))
                     .OrderByDescending(Directory.GetCreationTimeUtc).ThenByDescending(directory => directory.Length).FirstOrDefault();
                 if (scanDirectory is not null)
                 {

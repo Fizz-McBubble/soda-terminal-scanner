@@ -405,18 +405,26 @@ internal static class RowVisualSignatureExtractor
             return new RowVisualSignature(0, []);
         }
 
-        var luminance = new int[Columns * Rows];
+        return Sample(Columns, (column, row) =>
+        {
+            var y = rect.Top + Math.Min(rect.Height - 1, ((row * 2 + 1) * rect.Height) / (Rows * 2));
+            var x = rect.Left + Math.Min(rect.Width - 1, ((column * 2 + 1) * rect.Width) / (Columns * 2));
+            return getPixel(x, y);
+        });
+    }
+
+    internal static RowVisualSignature Sample(int columns, Func<int, int, Color> getPixel)
+    {
+        var luminance = new int[columns * Rows];
         const ulong offset = 14695981039346656037UL;
         const ulong prime = 1099511628211UL;
         var hash = offset;
         var index = 0;
         for (var row = 0; row < Rows; row++)
         {
-            var y = rect.Top + Math.Min(rect.Height - 1, ((row * 2 + 1) * rect.Height) / (Rows * 2));
-            for (var column = 0; column < Columns; column++)
+            for (var column = 0; column < columns; column++)
             {
-                var x = rect.Left + Math.Min(rect.Width - 1, ((column * 2 + 1) * rect.Width) / (Columns * 2));
-                var color = getPixel(x, y);
+                var color = getPixel(column, row);
                 luminance[index++] = (color.R * 299 + color.G * 587 + color.B * 114) / 1000;
                 hash ^= color.R;
                 hash *= prime;

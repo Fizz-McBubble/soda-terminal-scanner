@@ -11,7 +11,9 @@ Soda 当前生产入口。Soda 使用本机 Helper 直接启动扫描器，识�
 - 同一本机 Helper 与 PP-OCRv6 fork 支持官方 Windows 云绝客户端的全屏、窗口、大窗口三种模式；不支持网页版云游戏、后台扫描或 Mac 扫描。
 - 只采集 S 级驱动盘，跳过 A/B 级；保留已有 JSON 结果导入及同属性不同盘的独立记录。已有 3000 张满仓完整扫描证据，扫描结果不等于账户导入验收。
 
-请从 [发行页](https://github.com/Fizz-McBubble/soda-terminal-scanner/releases/latest) 下载 Soda-Scanner-Setup.exe。1.3.7 包含 Helper 2.4.7、扫描核心 r45 和 RC8.31。安装器和诊断支持中英文。游戏文字请切换为简体中文或英文。国际服英文整仓和自动翻页待实机验证。下方为上游文档。
+首次安装可选盘，升级沿用原目录。驱动盘补标需在网页另行确认，请保持导入时的仓库顺序。仅为匹配的无标记盘补锁定或弃置，保留已有标记，不拆解。
+
+请从 [发行页](https://github.com/Fizz-McBubble/soda-terminal-scanner/releases/latest) 下载 Soda-Scanner-Setup.exe。1.3.9 包含 Helper 2.4.8、扫描核心 r46 和 RC8.32。安装器和诊断支持中英文。游戏文字请切换为简体中文或英文。国际服英文整仓和自动翻页待实机验证。下方为上游文档。
 
 [English](README.md) | 简体中文
 

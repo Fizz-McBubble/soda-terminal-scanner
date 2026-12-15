@@ -7,7 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>ZZZ-Scanner-Helper</AssemblyName>
     <RootNamespace>ZZZScannerHelper</RootNamespace>
-    <Version>2.4.7</Version>
+    <DefineConstants>$(DefineConstants);SODA_MARK_HELPER</DefineConstants>
+    <Version>2.4.8</Version>
     <AssemblyVersion>$(Version).0</AssemblyVersion>
     <FileVersion>$(Version).0</FileVersion>
     <!-- Publishing outside the source tree must not make historical local obj/bin outputs compile inputs. -->
@@ -20,7 +21,16 @@
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
     <IlcOptimizationPreference>Size</IlcOptimizationPreference>
+    <RuntimeFrameworkVersion Condition="'$(SelfContained)' == 'true' or '$(RuntimeIdentifier)' != ''">8.0.34</RuntimeFrameworkVersion>
   </PropertyGroup>
+
+  <!-- The local .NET 8 SDK also chooses the AOT pack for framework-dependent
+       regression builds. Updating RuntimeFrameworkVersion alone does not update it. -->
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler">
+      <ILCompilerPackVersion Condition="'%(TargetFramework)' == 'net8.0' and $([MSBuild]::VersionLessThan('%(ILCompilerPackVersion)', '8.0.34'))">8.0.34</ILCompilerPackVersion>
+    </KnownILCompilerPack>
+  </ItemGroup>
 
   <!-- HTTP /identity and takeover compare Program.HelperVersion; PE metadata alone
        cannot prove their version. Fail every compile/publish on a stale declaration. -->
@@ -46,6 +56,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Resources\scanFeedback.contract.json" LogicalName="ZZZScannerHelper.ScanFeedbackContract.json" />
+    <Compile Include="..\Scanning\DiscMarkPlan.cs" Link="DiscMarkPlan.cs" />
     <Compile Include="..\Interop\NativeMethods.cs" Link="Interop\NativeMethods.cs" />
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
       <_Parameter1>ZZZ-Scanner.Next.RegressionTests</_Parameter1>
@@ -53,4 +64,5 @@
     <PackageReference Include="System.Management" Version="8.0.0" />
   </ItemGroup>
 
+  <ItemGroup><Compile Include="../shared/ManagedInstallLocation.cs" Link="ManagedInstallLocation.cs" /></ItemGroup>
 </Project>

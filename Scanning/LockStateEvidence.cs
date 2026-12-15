@@ -20,6 +20,8 @@ internal static class LockStateEvidence
 
     internal sealed record Combined(bool? Value, Sample Card, Sample Detail, string Gate)
     {
+        // Separate review observation. Never revive the retired lockState flag.
+        public string? GameMark { get; init; }
         public bool IsKnown => Value is not null;
     }
 

@@ -39,6 +39,8 @@ if (-not $lockedSize.Success) { throw 'Missing locked runtime size.' }
 Verify-Input $RuntimeArchive ([long]$lockedSize.Groups[1].Value) (Locked-String 'LockedAssetSha256')
 $runtimeAssetName = Locked-String 'LockedAssetName'
 $installerVersion = Locked-String 'DisplayVersion'
+$finalSetup = Join-Path $OutputRoot "SodaTerminal-Scanner-Setup-$installerVersion.exe"
+if (Test-Path -LiteralPath $finalSetup) { throw 'Installer candidate already exists. Use a fresh output directory.' }
 Verify-Input $VCRuntimeArchive $catalog.size $catalog.sha256
 if (-not $TemporaryDirectory) { $TemporaryDirectory = if ($env:SODA_BUILD_TEMP_DIRECTORY) { $env:SODA_BUILD_TEMP_DIRECTORY } else { Join-Path $derivedRoot 'temp\scanner-installer' } }
 $TemporaryDirectory = [IO.Path]::GetFullPath($TemporaryDirectory)
@@ -67,10 +69,16 @@ try {
     & $dotnet publish (Join-Path $source 'src/Soda.Scanner.Setup/Soda.Scanner.Setup.csproj') -c Release -r win-x64 --self-contained true "-p:InstallerArtifactsRoot=$artifacts" "-p:VCRuntimeArchivePath=$VCRuntimeArchive" -o $setupOutput
     if ($LASTEXITCODE -ne 0) { throw 'Installer publish failed.' }
     $innerSetup = Join-Path $OutputRoot 'Soda-Scanner-Setup-inner.exe'
-    $finalSetup = Join-Path $OutputRoot "SodaTerminal-Scanner-Setup-$installerVersion.exe"
+    # makensis can leave a small executable even on failure. Only promote a complete build.
+    $packedSetup = Join-Path $artifacts ("setup-" + [Guid]::NewGuid().ToString('N') + ".exe")
     Copy-Item -LiteralPath (Join-Path $setupOutput 'Soda.Scanner.Setup.exe') -Destination $innerSetup -Force
-    & $nsis /NOCONFIG /INPUTCHARSET UTF8 /V3 "/DINNER_EXE=$innerSetup" "/DOUTPUT_EXE=$finalSetup" "/DSTUB_EXE=$stubPath" "/DRUNTIME_ARCHIVE=$RuntimeArchive" "/DRUNTIME_ASSET_NAME=$runtimeAssetName" "/DINSTALLER_VERSION=$installerVersion" (Join-Path $source 'compress-setup.nsi')
+    & $nsis /NOCONFIG /INPUTCHARSET UTF8 /V3 "/DINNER_EXE=$innerSetup" "/DOUTPUT_EXE=$packedSetup" "/DSTUB_EXE=$stubPath" "/DRUNTIME_ARCHIVE=$RuntimeArchive" "/DRUNTIME_ASSET_NAME=$runtimeAssetName" "/DINSTALLER_VERSION=$installerVersion" (Join-Path $source 'compress-setup.nsi')
     if ($LASTEXITCODE -ne 0) { throw 'Compressed installer publish failed.' }
+    $outer = [Diagnostics.FileVersionInfo]::GetVersionInfo($packedSetup)
+    if ($outer.FileVersion -cne $installerVersion -or $outer.ProductVersionRaw.ToString() -cne "$installerVersion.0") {
+        throw 'Compressed installer version mismatch.'
+    }
+    [IO.File]::Move($packedSetup, $finalSetup)
     Copy-Item -LiteralPath (Join-Path $stubOutput 'Soda.Scanner.UninstallStub.exe') -Destination (Join-Path $OutputRoot 'Soda-Scanner-Uninstall.exe') -Force
     Get-FileHash -LiteralPath $finalSetup, (Join-Path $OutputRoot 'Soda-Scanner-Uninstall.exe') -Algorithm SHA256
 } finally {

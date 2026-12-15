@@ -319,7 +319,7 @@ internal static partial class R4StagingWriter
                     parserEvidence);
         }
 
-        return new Dictionary<string, object?>
+        var item = new Dictionary<string, object?>
         {
             ["id"] = $"{batchId}:{sourceIdentity}",
             ["batchId"] = batchId,
@@ -354,6 +354,9 @@ internal static partial class R4StagingWriter
             },
             ["updatedAt"] = updatedAt
         };
+        if (record.LockEvidence.GameMark is { } mark)
+            ((Dictionary<string, object?>)item["evidence"]!)["gameMark"] = mark;
+        return item;
     }
 
     private static Dictionary<string, object?> Field(

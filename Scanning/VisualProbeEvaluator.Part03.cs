@@ -127,7 +127,8 @@ internal static class RowScrollCoordinator
             var consecutiveStableNoMove = 0;
             settleWatch.Start();
             var settlePhaseWatch = System.Diagnostics.Stopwatch.StartNew();
-            for (var settleSample = 1; settleSample <= maximumSettleSamples; settleSample++)
+            var observeThrough = 0;
+            for (var settleSample = 1; settleSample <= Math.Max(maximumSettleSamples, observeThrough); settleSample++)
             {
                 token.ThrowIfCancellationRequested();
                 totalSettleSamples++;
@@ -172,8 +173,15 @@ internal static class RowScrollCoordinator
                     consecutiveStableNoMove = 0;
                 }
 
-                var settleTimedOut = settleSample == maximumSettleSamples
-                    || settlePhaseWatch.ElapsedMilliseconds >= MaximumSettleMilliseconds;
+                // This observation was captured before the pointer moved. Allow
+                // at most three follow-up frames when release is late. This can
+                // happen once per tick and issues no extra input.
+                if (lastObservation.HoverReleasedNow && observeThrough == 0)
+                    observeThrough = settleSample + 3;
+
+                var settleTimedOut = settleSample >= observeThrough
+                    && (settleSample >= maximumSettleSamples
+                        || settlePhaseWatch.ElapsedMilliseconds >= MaximumSettleMilliseconds);
                 if (!settleTimedOut)
                 {
                     trace?.Invoke(new RowScrollCoordinatorTrace(

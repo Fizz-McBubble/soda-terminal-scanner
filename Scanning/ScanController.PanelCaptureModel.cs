@@ -20,6 +20,17 @@ public sealed partial class ScanController
     private sealed class PanelCapture : IDisposable
     {
         private bool _imageTaken;
+        private string? _gameMark;
+
+        public PanelCapture ObserveMark(GameWindow window, Rectangle selection)
+        {
+            try { _gameMark = DiscGameMarkProbe.Read(window, selection); }
+            catch { Dispose(); throw; }
+            return this;
+        }
+
+        public LockCaptureEvidence ReviewEvidence() =>
+            new(null, NotCollectedCombinedLockEvidence with { GameMark = _gameMark });
 
         public PanelCapture(
             Bitmap image,

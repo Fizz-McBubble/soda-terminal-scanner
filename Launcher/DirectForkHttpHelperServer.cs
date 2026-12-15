@@ -84,7 +84,7 @@ internal static partial class Program
             Publish();
         }
 
-        private void StartDirectFork(int maxItems = 0)
+        private void StartDirectFork(int maxItems = 0, MarkRequest? marks = null)
         {
             var job = _jobs.Reserve();
             Process? process = null;
@@ -98,15 +98,27 @@ internal static partial class Program
                 Directory.CreateDirectory(outputRoot);
                 var start = new ProcessStartInfo { FileName = runtime.EntryPath, WorkingDirectory = runtime.Root, UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
                 foreach (var argument in DirectForkScanArguments(runtime, outputRoot, maxItems)) start.ArgumentList.Add(argument);
+                if (marks is not null)
+                {
+                    File.WriteAllBytes(Path.Combine(outputRoot, "disc-mark-request.json"), marks.Body);
+                    start.ArgumentList.Add("--mark-request-sha256");
+                    start.ArgumentList.Add(DiscMarkPlan.Digest(marks.Body));
+                }
                 if (!_jobs.Publish(job, () =>
                 {
+                    _markRoot = marks is null ? null : outputRoot;
+                    if (marks is null) _snapshot.Remove("discMarks");
+                    else _snapshot["discMarks"] = marks.Plan.Receipt("scanning");
                     DirectForkDiagnostics.ApplyRuntime(_snapshot["diagnostics"]!.AsObject(), runtime);
                     _snapshot["diagnostics"]!["stage"] = "permission";
-                    _resultPath = null;
-                    _resultHandle = null;
-                    _evidenceRoot = null;
+                    if (marks is null)
+                    {
+                        _resultPath = null;
+                        _resultHandle = null;
+                        _evidenceRoot = null;
+                        _snapshot["summary"] = null;
+                    }
                     _snapshot["state"] = "awaiting_elevation";
-                    _snapshot["summary"] = null;
                     _snapshot["error"] = null;
                     _snapshot["config"]!["scopeLabel"] = maxItems > 0
                         ? $"增量前 {maxItems} 张 S 级驱动盘 · 仅新增合并"
@@ -132,7 +144,7 @@ internal static partial class Program
                     _snapshot["progress"]!["stageLabel"] = maxItems > 0 ? $"正在读取前 {maxItems} 张驱动盘" : "正在读取并识别驱动盘";
                     Publish();
                 });
-                _ = Task.Run(() => MonitorAsync(process, outputRoot, job, maxItems));
+                _ = Task.Run(() => MonitorAsync(process, outputRoot, job, maxItems, marks?.Plan));
             }
             catch (Exception ex)
             {
@@ -156,7 +168,7 @@ internal static partial class Program
             }
         }
 
-        private async Task MonitorAsync(Process process, string outputRoot, long job, int maxItems = 0)
+        private async Task MonitorAsync(Process process, string outputRoot, long job, int maxItems = 0, DiscMarkPlan? marks = null)
         {
             var terminationRequested = false;
             try
@@ -168,6 +180,7 @@ internal static partial class Program
                 {
                     if (!_jobs.Publish(job, () => { })) return;
                     PublishScanProgressCore(outputRoot, job, maxItems);
+                    if (marks is not null) ReadMarkReceipt(job, outputRoot, marks);
                     DirectForkProgressTimeout? timeout = null;
                     if (!exited.IsCompleted && !_jobs.Publish(job, () =>
                     {
@@ -206,6 +219,7 @@ internal static partial class Program
                 {
                     DirectForkLifecycleDiagnostics.Record(_snapshot["diagnostics"]!.AsObject(), terminalFailure);
                 });
+                if (marks is not null) ReadMarkReceipt(job, outputRoot, marks);
                 if (process.ExitCode != 0)
                 {
                     if (terminalJson is not null)
@@ -219,11 +233,13 @@ internal static partial class Program
                     }
                     throw new ScannerRuntimeFailureException("扫描器已退出，结果未进入正式导入。", $"direct_fork_exit_{unchecked((uint)process.ExitCode):X8}");
                 }
-                var staging = DirectForkTaskOutput.FileFor(outputRoot, "scanner-r10c-r4-staging.json");
-                if (staging is null || terminalJson is null) throw new InvalidDataException("direct_fork_result_missing");
+                if (terminalJson is null) throw new InvalidDataException("direct_fork_result_missing");
                 using var run = JsonDocument.Parse(terminalJson);
                 if (!DirectForkTaskOutput.MatchesTerminal(outputRoot, run.RootElement)) throw new InvalidDataException("direct_fork_result_identity_mismatch");
                 if (!run.RootElement.GetProperty("Success").GetBoolean() || run.RootElement.GetProperty("Failed").GetInt32() != 0) throw new InvalidDataException("direct_fork_partial");
+                if (marks is not null) { ReadMarkReceipt(job, outputRoot, marks, true); return; }
+                var staging = DirectForkTaskOutput.FileFor(outputRoot, "scanner-r10c-r4-staging.json");
+                if (staging is null) throw new InvalidDataException("direct_fork_result_missing");
                 SetCompleted(staging, Path.Combine(Path.GetDirectoryName(staging)!, "r4-evidence"), job);
             }
             catch (Exception ex)
@@ -270,6 +286,13 @@ internal static partial class Program
         {
             var running = _jobs.Stop(() =>
             {
+                if (_markRoot is { } root && _jobs.IsBusy)
+                {
+                    if (_snapshot["discMarks"] is JsonObject receipt) receipt["phase"] = "stopped";
+                    try { File.WriteAllText(Path.Combine(root, "disc-mark-stop"), "stop"); }
+                    catch (IOException) { /* The process termination below remains in effect. */ }
+                    _markRoot = null;
+                }
                 if (_snapshot["state"]?.GetValue<string>() is "checking" or "awaiting_elevation" or "scanning" && _snapshot["diagnostics"] is JsonObject report)
                     DirectForkDiagnostics.Finish(report, "cancelled", "none", DiagnosticElapsedMilliseconds());
                 _resultPath = null;

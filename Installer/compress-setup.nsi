@@ -2,7 +2,8 @@
 ; Ordered single solid stream: UI first, payload after launch, then wait for UI.
 Unicode true
 SetCompressor /SOLID lzma
-SetCompressorDictSize 96
+; Keep the 106 MB installer pair in range without allocating a 128 MB dictionary in x86 makensis.
+SetCompressorDictSize 112
 ; A late plugin would require decompressing the payload before CreateProcess.
 ReserveFile /plugin System.dll
 Name "Soda Terminal · 画面扫描"
@@ -44,7 +45,7 @@ Section
   System::Free $2
   SetOutPath "$PLUGINSDIR\payload"
   ClearErrors
-  ; Keep the two .NET bundles close enough for the 128 MB solid dictionary.
+  ; Keep the two .NET bundles close enough for the 112 MB solid dictionary.
   File /oname=Soda-Scanner-Uninstall.exe "${STUB_EXE}"
   IfErrors extract_failed
   File /oname=${RUNTIME_ASSET_NAME} "${RUNTIME_ARCHIVE}"

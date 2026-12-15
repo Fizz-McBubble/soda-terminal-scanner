@@ -188,5 +188,15 @@
     "version": "1.3.6",
     "size": 36080526,
     "sha256": "1ec66d43c610740d9611eb459f57cece82d8e1670fa6f9063823c7cf6ae0559c"
+  },
+  {
+    "version": "1.3.7",
+    "size": 36080805,
+    "sha256": "7a9d32ea2f4ec701dcab2fac5c32a1c288f8ad6fb0dd040b6ef91a0a370a1607"
+  },
+  {
+    "version": "1.3.8",
+    "size": 36099986,
+    "sha256": "052a3f18baac1d57f1d87417515ac1b0238a283a6aaa1ea507ba35a26dc6064f"
   }
 ]

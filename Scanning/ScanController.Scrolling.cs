@@ -122,7 +122,7 @@ public sealed partial class ScanController
     }
 
 
-    private static RowScrollVerification VerifyOneRowDown(IReadOnlyList<RowVisualSignature> beforeRows, IReadOnlyList<RowVisualSignature> afterRows)
+    internal static RowScrollVerification VerifyOneRowDown(IReadOnlyList<RowVisualSignature> beforeRows, IReadOnlyList<RowVisualSignature> afterRows)
     {
         var noMove = AverageSignatureDistance(beforeRows, afterRows, [(0, 0), (1, 1), (2, 2), (3, 3)]);
         var oneRow = AverageSignatureDistance(beforeRows, afterRows, [(1, 0), (2, 1), (3, 2)]);
@@ -130,7 +130,7 @@ public sealed partial class ScanController
         return new RowScrollVerification(oneRow, noMove, twoRows);
     }
 
-    private static RowScrollVerification VerifyOneRowUp(IReadOnlyList<RowVisualSignature> beforeRows, IReadOnlyList<RowVisualSignature> afterRows)
+    internal static RowScrollVerification VerifyOneRowUp(IReadOnlyList<RowVisualSignature> beforeRows, IReadOnlyList<RowVisualSignature> afterRows)
     {
         var noMove = AverageSignatureDistance(beforeRows, afterRows, [(0, 0), (1, 1), (2, 2), (3, 3)]);
         var oneRow = AverageSignatureDistance(beforeRows, afterRows, [(0, 1), (1, 2), (2, 3)]);
@@ -358,7 +358,7 @@ public sealed partial class ScanController
     }
 
 
-    private readonly record struct RowScrollVerification(int OneRowScore, int NoMoveScore, int TwoRowScore);
+    internal readonly record struct RowScrollVerification(int OneRowScore, int NoMoveScore, int TwoRowScore);
 
 
     private readonly record struct ScrollRowsResult(

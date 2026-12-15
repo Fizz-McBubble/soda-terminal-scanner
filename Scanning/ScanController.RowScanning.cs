@@ -245,7 +245,7 @@ public sealed partial class ScanController
                         var pairDebugImage = options.ShowDebugImages ? (Bitmap)pairPanelImage.Clone() : null;
                         var pairItemIndex = Interlocked.Increment(ref counters.Queued);
                         var pairEnqueued = false;
-                        var pairLockEvidence = UnknownLockEvidence("not_collected");
+                        var pairLockEvidence = commit.Capture.ReviewEvidence();
                         try
                         {
                             queue.Add(new DiscCapture(
@@ -409,7 +409,7 @@ public sealed partial class ScanController
                 continue;
             }
 
-            var lockEvidence = UnknownLockEvidence("not_collected");
+            var lockEvidence = panelCapture.ReviewEvidence();
 
             if (bufferedRow is not null)
             {

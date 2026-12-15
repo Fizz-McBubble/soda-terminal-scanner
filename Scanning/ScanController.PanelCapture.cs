@@ -347,7 +347,7 @@ public sealed partial class ScanController
                             roiCompleteFrames,
                             selectedStableFrames,
                             tracker.EvidenceGate.StableFrames,
-                            "quick_ready");
+                            "quick_ready").ObserveMark(window, selectionProbeRect);
                     }
 
                     quickRejectReason = selectedStableFrames < 1 ? "waiting_for_stable_frame" : "before_quick_min_accept";
@@ -410,7 +410,7 @@ public sealed partial class ScanController
                         roiCompleteFrames,
                         selectedStableFrames,
                         tracker.EvidenceGate.StableFrames,
-                        acceptGateReason);
+                        acceptGateReason).ObserveMark(window, selectionProbeRect);
                 }
 
                 var unchangedStableFrames = stabilityDecision.Source == PanelStabilitySource.TextCore

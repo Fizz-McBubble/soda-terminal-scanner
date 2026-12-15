@@ -10,7 +10,7 @@ internal sealed class DirectForkProgressWatchdog
 {
     internal const long StartTimeoutMs = 90_000;
     internal const long ProgressTimeoutMs = 120_000;
-    private readonly long[] _highWater = new long[4];
+    private readonly long[] _highWater = new long[5];
     private long _lastProgressMs;
     private long _elapsedMs;
     private bool _started;
@@ -22,7 +22,7 @@ internal sealed class DirectForkProgressWatchdog
         var counters = new[]
         {
             Number(snapshot["progress"]?["processed"]), Number(counts?["visited"]),
-            Number(counts?["queued"]), Number(counts?["processed"])
+            Number(counts?["queued"]), Number(counts?["processed"]), Number(snapshot["discMarks"]?["visited"])
         };
         var advanced = false;
         for (var index = 0; index < counters.Length; index++)

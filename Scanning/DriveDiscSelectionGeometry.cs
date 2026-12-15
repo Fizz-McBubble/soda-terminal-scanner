@@ -28,6 +28,47 @@ internal static class DriveDiscSelectionGeometry
         return Rectangle.FromLTRB(left, top, right, bottom);
     }
 
+    // The clipped list height is not the card pitch (684 / 4 vs 175 at 1080p).
+    // Sample each disc face at the same offsets, away from borders and level text.
+    internal static RowVisualSignature[] ReadRows(
+        CapturedFrame frame, Rectangle bounds, Rectangle client, ScanProfile profile, int rowCount)
+    {
+        var offset = profile.Points["driveDiscOffset"];
+        var step = profile.Points["driveDiscStep"];
+        double scaleX = client.Width / (double)profile.StandardScreen[0];
+        double scaleY = client.Height / (double)profile.StandardScreen[1];
+        var pitchX = step[0] * scaleX;
+        var pitchY = step[1] * scaleY;
+        var first = Center(new Point(
+            client.Left + (int)Math.Round((offset[0] + step[0]) * scaleX),
+            client.Top + (int)Math.Round((offset[1] + step[1]) * scaleY)), client, profile);
+        const int across = 4;
+        var sampleX = new int[profile.VisibleColumns * across];
+        var originX = first.X - bounds.Left - (int)(pitchX / 2);
+        for (var i = 0; i < sampleX.Length; i++)
+        {
+            var cell = i / across;
+            var offsetInCell = (i % across + 0.5) / across - 0.5;
+            sampleX[i] = originX + (int)Math.Round((cell + 0.5 + offsetInCell * 0.5) * pitchX);
+        }
+
+        var result = new RowVisualSignature[rowCount];
+        var halfHeight = Math.Max(1, (int)Math.Round(pitchY * 0.2));
+        var sampleY = new int[RowVisualSignatureExtractor.Rows];
+        for (var row = 0; row < rowCount; row++)
+        {
+            var top = first.Y - bounds.Top + (int)Math.Round(row * pitchY) - halfHeight;
+            for (var i = 0; i < sampleY.Length; i++)
+                sampleY[i] = top + (2 * i + 1) * halfHeight / sampleY.Length;
+            if (sampleX.Length == 0 || sampleX[0] < 0 || sampleX[^1] >= frame.Width ||
+                sampleY[0] < 0 || sampleY[^1] >= frame.Height)
+                throw new InvalidDataException("Disc row lies outside the captured inventory.");
+            result[row] = RowVisualSignatureExtractor.Sample(sampleX.Length,
+                (x, y) => frame.GetPixel(sampleX[x], sampleY[y]));
+        }
+        return result;
+    }
+
     internal static int WitnessColumn(int target, int columns)
     {
         // Do not re-click the immediately preceding (possibly still selected)

@@ -3,6 +3,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
+    <RuntimeFrameworkVersion Condition="'$(SelfContained)' == 'true' or '$(PublishAot)' == 'true'">8.0.34</RuntimeFrameworkVersion>
     <RootNamespace>ZZZScannerNext</RootNamespace>
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>

@@ -101,6 +101,7 @@ public static class LegacyRuntimeCatalog
         new(Published133Version, "soda-scanner-runtime-18-rc8-28-local-20261202-win-x64.zip", 131791574L, "b15aaaf74e37ad27490055b4ba3b6a5b325098891f71d47a3cb4dc9dbb6f2de4", Published133Files),
         new("soda-scanner-zzz-next-ppocrv6-18-rc8-29-local-20261211", "soda-scanner-runtime-18-rc8-29-local-20261211-win-x64.zip", 131795005L, "290bfa6bf7638d9bf04241d46310bb7127a7271c4dd3ad07a811a1213f79859a", Load("runtime-files-1.3.5.json")),
         new("soda-scanner-zzz-next-ppocrv6-18-rc8-30-local-20261213", "soda-scanner-runtime-18-rc8-30-local-20261213-win-x64.zip", 131798407L, "afa21c272928ac59e17aad4fdb1706fd977361ab6cc8b763d25652f1e8b30c66", Load("runtime-files-1.3.6.json")),
+        new("soda-scanner-zzz-next-ppocrv6-18-rc8-31-local-20261213", "soda-scanner-runtime-18-rc8-31-local-20261213-win-x64.zip", 131798314L, "ddfc3b25e05cfb349f12886cc16760c44eeb1c4f0e1bc7343e41f5b3dea05a87", Load("runtime-files-1.3.7.json")),
     };
 
     public static IReadOnlyList<HistoricalRuntimePackage> AllPackages { get; } = Packages

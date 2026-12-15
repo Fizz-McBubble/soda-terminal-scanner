@@ -126,7 +126,7 @@ public sealed partial class ScanController
             // Reusing the edge's settled-frame proof never skips the current
             // window/scrollbar check or binds a different logical row.
             positionGuard.Verify();
-            var currentRows = CaptureRowSignatures(window, rowSignatureRects);
+            var currentRows = CaptureRowSignatures(window, profile, listGridRect, visibleRows);
             LogOverlapViewport(scanLog, iteration, visibleTopLogicalRow, maxVisibleTop, totalRows, currentRows);
 
             var scannedThisViewport = false;

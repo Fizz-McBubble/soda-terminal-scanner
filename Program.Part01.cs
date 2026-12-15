@@ -123,6 +123,14 @@ static partial class Program
 
             var command = ParseScanRunCommand(args);
             var options = BuildScanOptions(command);
+            if (ReadOption(args, "--mark-request-sha256") is { } digest)
+            {
+                if (options.MaxItems != 0 || options.OcrEngine != OcrEngine.PpOcrV6 ||
+                    !options.Rarities.SetEquals(["S"]) || options.StopAtNonLevel15)
+                    throw new InvalidDataException("mark_options_invalid");
+                options.MarkPlan = Soda.DiscMarks.DiscMarkPlan.Load(
+                    ReadOption(args, "--output-root") ?? throw new InvalidDataException(), digest);
+            }
             using var cts = new CancellationTokenSource();
             Console.CancelKeyPress += (_, e) =>
             {

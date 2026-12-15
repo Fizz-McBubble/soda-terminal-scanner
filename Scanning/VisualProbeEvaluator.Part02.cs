@@ -203,7 +203,8 @@ internal enum RowScrollPhase
 internal readonly record struct RowScrollObservation(
     RowAdvanceEvidence Evidence,
     int FrameDistance,
-    int? ScrollbarPixelDelta = null)
+    int? ScrollbarPixelDelta = null,
+    bool HoverReleasedNow = false)
 {
     public bool Stable => FrameDistance <= RowScrollCoordinator.StableFrameTolerance;
     public bool ConfirmedZeroMovement => Stable
@@ -230,6 +231,35 @@ internal readonly record struct RowScrollCoordinatorResult(
 {
     public bool Accepted => Outcome == RowScrollCoordinatorOutcome.Accepted;
     public RowAdvanceEvidence Evidence => Observation.Evidence;
+}
+
+// A stationary thumb between rows is not evidence of a completed shift. A
+// neutral pointer lets the list finish snapping within the same observation
+// window. No click, extra wheel input or row count is issued by this probe.
+internal sealed class RowHoverRelease
+{
+    private int? lastDelta;
+    private int matches;
+    public bool Released { get; private set; }
+
+    public bool Observe(RowScrollPhase phase, RowScrollObservation sample,
+        RowAdvanceEvidence structure, double pixelsPerRow)
+    {
+        if (Released || phase != RowScrollPhase.Settle) return false;
+        if (sample.FrameDistance > RowScrollCoordinator.StableFrameTolerance
+            || sample.Evidence.Reason is not ("scrollbar_position_between_rows" or "scrollbar_grid_movement_conflict")
+            || sample.ScrollbarPixelDelta is not int delta || delta < 0 || delta >= pixelsPerRow
+            || structure.Decision != RowAdvanceDecision.NoMove || !structure.Strong)
+        {
+            matches = 0;
+            return false;
+        }
+
+        matches = lastDelta == delta ? matches + 1 : 1;
+        lastDelta = delta;
+        Released = matches >= 3;
+        return Released;
+    }
 }
 
 internal static class RowScrollReleasePolicy

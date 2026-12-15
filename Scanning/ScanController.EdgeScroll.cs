@@ -374,8 +374,7 @@ public sealed partial class ScanController
         var scrollbarBounds = ScrollbarProbeBounds(window, profile, includeThumbEnds: true);
         var bounds = Rectangle.Union(listGridRect, scrollbarBounds);
         using var frame = window.CaptureFrame(bounds);
-        var rows = rowRects.Select(rect => RowVisualSignatureExtractor.Create(frame,
-            new Rectangle(rect.Left - bounds.Left, rect.Top - bounds.Top, rect.Width, rect.Height))).ToArray();
+        var rows = DriveDiscSelectionGeometry.ReadRows(frame, bounds, window.ClientScreenRect, profile, rowRects.Count);
         var scrollbar = ExtractScrollbarThumbProbe(frame, bounds, scrollbarBounds,
             profile.Color("scrollBar"), Math.Max(0, profile.ColorTolerance));
         var phaseBounds = Rectangle.Union(rowRects[0], rowRects[1]);

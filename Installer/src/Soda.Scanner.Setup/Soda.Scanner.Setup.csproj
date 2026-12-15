@@ -9,6 +9,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
+    <RuntimeFrameworkVersion>8.0.34</RuntimeFrameworkVersion>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <Product>Soda Terminal · 画面扫描</Product>
@@ -25,4 +26,5 @@
     <EmbeddedResource Include="Resources\soda-brand-icon.ico" LogicalName="soda-brand-icon.ico" />
     <EmbeddedResource Include="$(InstallerArtifactsRoot)setup-payload.json" Link="setup-payload.json" />
   </ItemGroup>
+  <ItemGroup><Compile Include="../../../shared/InstallerControls.cs" Link="InstallerControls.cs" /></ItemGroup>
 </Project>

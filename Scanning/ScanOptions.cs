@@ -126,6 +126,7 @@ public static class ScanModeDefaults
 
 public sealed class ScanOptions
 {
+    internal Soda.DiscMarks.DiscMarkPlan? MarkPlan { get; set; }
     public const string DefaultProfileName = "ZZZ背包驱动盘-16比9";
     public const string FastProfileName = "ZZZ背包驱动盘-16比9-fast";
 
