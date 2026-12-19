@@ -47,6 +47,10 @@ try {
         $history = Join-Path $source 'src/Soda.Scanner.Core/runtime-files-1.2.5.json'
         if ((HistoricalCatalogSha256 $history) -cne '851ae4a4ce813ac3e7f807d958e4136b8d321f0f411a0e9722489eb801b7a460') { throw '125_catalog_not_byte_exact' }
     }
+    Test 'stale capture revision is rejected even with matching product version' {
+        $coreSource = Join-Path $source '../zzz-scanner-next/Program.cs'
+        Refuses { Assert-ScannerCaptureIdentity $coreSource 'ZZZ-Scanner.Next-1.0.49-soda-r47' } 'installer_scanner_capture_mismatch'
+    }
     Test 'real current inner and stub align' {
         Assert-InstallerFileVersion (Join-Path $BuildRoot 'Soda-Scanner-Setup-inner.exe') $version
         Assert-InstallerFileVersion (Join-Path $BuildRoot 'Soda-Scanner-Uninstall.exe') $version

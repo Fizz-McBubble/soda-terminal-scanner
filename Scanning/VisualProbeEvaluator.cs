@@ -203,8 +203,20 @@ internal static class PanelCaptureTimingPolicy
     public const int GdiSafeMinimumAcceptMilliseconds = 180;
     public const int SafeRequiredStableFrames = 2;
 
-    public static int ResolvePollDelayMilliseconds(int requestedMilliseconds, string frameBackend) =>
-        string.Equals(frameBackend, "dxgi-raw", StringComparison.OrdinalIgnoreCase)
+    // A cloud render window can repeat the previous decoded frame. Give an
+    // unchanged panel two safe observation windows before retrying the input.
+    // This is neither a sleep on changed panels nor evidence of a new target.
+    public static int ResolveUnchangedFallbackMilliseconds(
+        int requestedMilliseconds, int minimumMilliseconds, int timeoutMilliseconds, bool isCloud)
+    {
+        var local = Math.Clamp(requestedMilliseconds, Math.Max(1, minimumMilliseconds), timeoutMilliseconds);
+        return isCloud
+            ? Math.Min(timeoutMilliseconds, Math.Max(local, 2 * GdiSafeMinimumAcceptMilliseconds))
+            : local;
+    }
+
+    public static int ResolvePollDelayMilliseconds(int requestedMilliseconds, string frameBackend, bool isCloud = false) =>
+        !isCloud && string.Equals(frameBackend, "dxgi-raw", StringComparison.OrdinalIgnoreCase)
             ? 0
             : Math.Max(1, requestedMilliseconds);
 

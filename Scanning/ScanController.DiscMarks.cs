@@ -1,6 +1,8 @@
 using System.Drawing;
 using System.Runtime.InteropServices;
 using Soda.DiscMarks;
+using ZZZScannerNext.Cleaning;
+using ZZZScannerNext.Ocr;
 
 namespace ZZZScannerNext.Scanning;
 
@@ -11,9 +13,9 @@ public sealed partial class ScanController
 
     // The first position stays bound through OCR and marking. Only physical scrolls
     // advance it. The browser cannot provide pixel coordinates or input commands.
-    private static async Task SupplementGameMarksAsync(DiscMarkPlan plan, GameWindow window, ScanProfile profile,
+    private async Task SupplementGameMarksAsync(DiscMarkPlan plan, GameWindow window, ScanProfile profile,
         ScanOptions options, TraversalPositionGuard guard, ScanLog log,
-        string directory, int count, R4ScanRecord origin, CancellationToken token)
+        string directory, int count, R4ScanRecord origin, IOcrRecognizer recognizer, CancellationToken token)
     {
         var receipt = Path.Combine(directory, "disc-mark-result.json");
         var stop = Path.GetFullPath(Path.Combine(directory, "..", "disc-mark-stop"));
@@ -36,7 +38,8 @@ public sealed partial class ScanController
         try
         {
             Save("matching");
-            var targets = await R4StagingWriter.MatchGameMarksAsync(plan, count, origin);
+            var toItem = await R4StagingWriter.CreateMarkReaderAsync();
+            var targets = R4StagingWriter.ResolveMarkTargets(plan, count, toItem(origin));
             if (targets == null) { Save("changed"); return; }
             if (targets.Length == 0) { Save("done"); return; }
             Guard();
@@ -47,6 +50,9 @@ public sealed partial class ScanController
             var rows = BuildVisualRowSignatureRects(grid, 4);
             var panel = window.ToScreenRectangle(profile.Rectangle("detailPanel"));
             if (panel.Size != new Size(450, 517)) throw new InvalidDataException("mark_geometry_unsupported");
+            var rois = PpOcrV6DetailGeometry.LoadProductionRois();
+            var cleaner = new DriveDiscCleaner(_wikiData);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
             var equippedBadge = new Rectangle(panel.X + 66, panel.Y + 66, 25, 25);
             var offset = profile.Point("driveDiscOffset");
             var step = profile.Point("driveDiscStep");
@@ -85,21 +91,57 @@ public sealed partial class ScanController
                     if (!Unoccupied(badge)) return null;
                     return DiscGameMarkProbe.Read(window, card);
                 }
-                var applied = await AddMarkOnceAsync(target.Desired, Read, () =>
+                // Read only the already-open panel, during the existing settling interval.
+                // A swap within the approved subset follows the disc, not its old cell.
+                ImageSignature[]? signature = null;
+                string? Identify()
                 {
                     Guard();
-                    window.LeftClick(new Point(client.X + (target.Desired == "locked" ? 1529 : 1447), client.Y + 834), 70);
+                    if (DetectRarityAround(window, profile, anchor).Rarity != "S") return null;
+                    using var image = window.Capture(panel);
+                    signature = CreateSignatures(image, rois);
+                    var ocr = PpOcrV6DetailGeometry.ExpandForUpstreamCleaner(recognizer.Recognize(image, rois));
+                    if (ocr.Count == 0) return null;
+                    var title = RecoverWrappedDiscTitle(recognizer, image, rois, ocr[0], _wikiData.DiscNames, token);
+                    try
+                    {
+                        var sequence = target.Index + 1;
+                        var export = cleaner.Clean(sequence, "S", title is null ? ocr : WithDiscTitle(ocr, title.Combined));
+                        KeepRawDiscTitle(export, ocr, title);
+                        // This transient parse provides identity only. Live marks are read separately.
+                        var absent = new LockStateEvidence.Sample("not_captured", null, 0, "identity");
+                        var record = new R4ScanRecord(sequence, export, ocr, "", "", "",
+                            new LockStateEvidence.Combined(null, absent, absent, "identity")) { WrappedTitle = title };
+                        return R4StagingWriter.ReadyMarkIdentity(toItem(record));
+                    }
+                    catch (Exception ex) when (ex is InvalidDataException or DriveDiscPartialParseException)
+                    {
+                        return null;
+                    }
+                }
+                var applied = await ApplySelectedMarkAsync(Read, () => ResolveSelectedMark(plan, Identify(), seen), desired =>
+                {
+                    Guard();
+                    using var current = window.CaptureFrame(panel);
+                    if (signature is null || !AreProbesStable(signature, CreateSignatures(current, rois)))
+                        throw new InvalidDataException("mark_position_uncertain");
+                    Guard();
+                    window.LeftClick(new Point(client.X + (desired == "locked" ? 1529 : 1447), client.Y + 834), 70);
                     Park();
                 }, ms => Task.Delay(ms, token));
-                if (applied)
+                if (applied != null)
                 {
-                    if (target.Desired == "locked") locked++;
+                    if (applied == "locked") locked++;
                     else discarded++;
                 }
                 visited++;
                 Save("applying");
             }
             Save("done");
+        }
+        catch (InvalidDataException ex) when (ex.Message == "mark_position_uncertain")
+        {
+            Save("changed");
         }
         catch
         {
@@ -119,37 +161,54 @@ public sealed partial class ScanController
         return (top, visual);
     }
 
-    internal static async Task<bool> AddMarkOnceAsync(string desired, Func<string?> read, Action click, Func<int, Task> wait)
+    internal static string ResolveSelectedMark(DiscMarkPlan plan, string? key, HashSet<string> seen)
     {
-        if (desired is not ("locked" or "discarded")) return false;
+        if (key != null && seen.Add(key))
+        {
+            if (plan.Lock.Contains(key)) return "locked";
+            if (plan.Discard.Contains(key)) return "discarded";
+        }
+        throw new InvalidDataException("mark_position_uncertain");
+    }
 
+    internal static async Task<string?> ApplySelectedMarkAsync(Func<string?> read, Func<string> resolve,
+        Action<string> click, Func<int, Task> wait)
+    {
+        string? desired = null;
         // Only poll while the selection or toggle is settling. After the first
         // matching frame a second, independent frame must agree, without retry.
         async Task<bool> StableAsync(string expected, bool afterClick)
         {
-            await wait(100);
-            for (var attempt = 0; attempt < 17; attempt++)
+            // Mouse-up has already followed a 70 ms press. Poll earlier on a
+            // stable client, keeping the two-frame gap and the slow-client budget.
+            var delay = afterClick ? 40 : 70;
+            await wait(delay);
+            var retryBudget = 900 - delay;
+            for (;;)
             {
                 var state = read();
                 if (state == expected)
                 {
-                    await wait(80);
+                    var settling = wait(80);
+                    if (!afterClick) desired = resolve();
+                    await settling;
                     return read() == expected;
                 }
                 if (state != "unknown" && !(afterClick && state == "clear")) return false;
-                if (attempt < 16) await wait(50);
+                if (retryBudget <= 0) return false;
+                var pause = Math.Min(50, retryBudget);
+                await wait(pause);
+                retryBudget -= pause;
             }
-            return false;
         }
 
-        if (!await StableAsync("clear", false)) return false;
-        click();
+        if (!await StableAsync("clear", false) || desired is not ("locked" or "discarded")) return null;
+        click(desired);
         if (!await StableAsync(desired, true)) throw new InvalidDataException("mark_readback_uncertain");
-        return true;
+        return desired;
     }
 
-    // A small portrait beside the slot number indicates equipment. No item
-    // details, stat text or previous panel images are needed after positioning.
+    // A small portrait beside the slot number indicates equipment.
     private static bool Unoccupied(CapturedFrame badge)
     {
         for (var y = 0; y < 25; y += 2)

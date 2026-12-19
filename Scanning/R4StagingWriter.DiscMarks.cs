@@ -9,7 +9,7 @@ internal static partial class R4StagingWriter
 {
     internal sealed record MarkTarget(int Index, string Desired);
 
-    // Same canonical units as the web importer. Only the first panel is read here.
+    // Same canonical units as the web importer. Grid position is a navigation hint, never an identity.
     internal static string MarkIdentity(JsonElement disc)
     {
         if (disc.GetProperty("rarity").GetString() != "S") throw new InvalidDataException("mark_rank");
@@ -24,14 +24,20 @@ internal static partial class R4StagingWriter
         return DiscMarkPlan.Digest(Encoding.UTF8.GetBytes(key));
     }
 
+    internal static string? ReadyMarkIdentity(JsonElement item)
+    {
+        if (item.GetProperty("state").GetString() != "ready" || item.GetProperty("duplicate").GetBoolean() ||
+            item.GetProperty("issues").GetArrayLength() != 0) return null;
+        var disc = item.GetProperty("candidate");
+        if (disc.GetProperty("rarity").GetString() != "S" || disc.GetProperty("subStats").EnumerateArray()
+                .Any(s => s.GetProperty("confidence").GetString() == "low")) return null;
+        return MarkIdentity(disc);
+    }
+
     internal static MarkTarget[]? ResolveMarkTargets(DiscMarkPlan plan, int count, JsonElement anchor)
     {
         if (count != plan.WarehouseCount || anchor.GetProperty("sequence").GetInt32() != 1 ||
-            anchor.GetProperty("state").GetString() != "ready" || anchor.GetProperty("duplicate").GetBoolean() ||
-            anchor.GetProperty("issues").GetArrayLength() != 0 ||
-            anchor.GetProperty("candidate").GetProperty("subStats").EnumerateArray()
-                .Any(s => s.GetProperty("confidence").GetString() == "low") ||
-            MarkIdentity(anchor.GetProperty("candidate")) != plan.Order[0]) return null;
+            ReadyMarkIdentity(anchor) != plan.Order[0]) return null;
 
         var targets = new List<MarkTarget>(plan.Total);
         for (var i = 0; i < plan.Order.Length; i++)
@@ -46,11 +52,11 @@ internal static partial class R4StagingWriter
         return targets.ToArray();
     }
 
-    internal static async Task<MarkTarget[]?> MatchGameMarksAsync(DiscMarkPlan plan, int count, R4ScanRecord anchor)
+    internal static async Task<Func<R4ScanRecord, JsonElement>> CreateMarkReaderAsync()
     {
         var catalog = await LoadCatalogAsync();
         var now = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture);
-        return ResolveMarkTargets(plan, count, JsonSerializer.SerializeToElement(BuildItem(anchor, "marks", now, catalog)));
+        return record => JsonSerializer.SerializeToElement(BuildItem(record, "marks", now, catalog));
     }
 
 }

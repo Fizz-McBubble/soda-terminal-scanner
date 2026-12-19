@@ -1,5 +1,7 @@
 # ZZZ Scanner Next
 
+本地游戏和 Windows 云绝都由电脑上的内置 PP-OCRv6 识别，云绝会多等迟到的画面。补标仅限 1920 × 1080 本地客户端，需配合新版网页。身份不明时停止，不执行拆解。
+
 ## Soda Terminal 分支支持范围
 
 本目录是 Soda 分支。下文保留上游说明，其中云客户端和 PP-OCRv5 的描述不代表
@@ -13,7 +15,7 @@ Soda 当前生产入口。Soda 使用本机 Helper 直接启动扫描器，识�
 
 首次安装可选盘，升级沿用原目录。驱动盘补标需在网页另行确认，请保持导入时的仓库顺序。仅为匹配的无标记盘补锁定或弃置，保留已有标记，不拆解。
 
-请从 [发行页](https://github.com/Fizz-McBubble/soda-terminal-scanner/releases/latest) 下载 Soda-Scanner-Setup.exe。1.3.9 包含 Helper 2.4.8、扫描核心 r46 和 RC8.32。安装器和诊断支持中英文。游戏文字请切换为简体中文或英文。国际服英文整仓和自动翻页待实机验证。下方为上游文档。
+请从 [发行页](https://github.com/Fizz-McBubble/soda-terminal-scanner/releases/latest) 下载 Soda-Scanner-Setup.exe。1.4.1 包含 Helper 2.4.9、扫描核心 r48 和 RC8.36。安装器和诊断支持中英文。游戏文字请切换为简体中文或英文。国际服英文整仓和自动翻页待实机验证。下方为上游文档。
 
 [English](README.md) | 简体中文
 

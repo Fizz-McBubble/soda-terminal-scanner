@@ -15,6 +15,34 @@ function Assert-InstallerFileVersion([string]$Path, [string]$DisplayVersion) {
     }
 }
 
+# Build the inner archive from the explicit, reviewed runtime payload.
+# The two .NET bundles must precede the models and remain visible to the
+# outer NSIS solid dictionary. Deflating them here loses shared runtime data.
+function New-ScannerRuntimeArchive([Collections.IDictionary]$Payload, [string]$OutputPath) {
+    $bundles = @('native/ZZZ-Scanner.Next.Soda.exe', 'ocr/Soda.ScannerPpOcrV6.exe')
+    foreach ($name in ($bundles + 'scanner-runtime.json')) {
+        if (!$Payload.Contains($name)) { throw "installer_payload_missing:$name" }
+    }
+    $others = [string[]]@($Payload.Keys | Where-Object { $_ -notin $bundles })
+    [Array]::Sort($others, [StringComparer]::Ordinal)
+    $zip = [IO.Compression.ZipFile]::Open($OutputPath, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($name in ($bundles + $others)) {
+            if ($name.Contains('\') -or $name.Contains(':') -or @($name.Split('/') | Where-Object { $_ -in @('', '.', '..') }).Count -gt 0) {
+                throw 'installer_archive_path_invalid'
+            }
+            $level = if ($name -in $bundles) { 'NoCompression' } else { 'Optimal' }
+            $entry = $zip.CreateEntry($name, [IO.Compression.CompressionLevel]$level)
+            $entry.LastWriteTime = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+            $source = [IO.File]::OpenRead($Payload[$name])
+            try {
+                $stream = $entry.Open()
+                try { $source.CopyTo($stream) } finally { $stream.Dispose() }
+            } finally { $source.Dispose() }
+        }
+    } finally { $zip.Dispose() }
+}
+
 function Read-InstallerArchive([string]$Path) {
     Add-Type -AssemblyName System.IO.Compression
     $files = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -53,12 +81,21 @@ function Assert-InstallerFileSet($Expected, $Actual) {
     if ($seen.Count -ne $Actual.Count) { throw 'installer_catalog_count_mismatch' }
 }
 
+function Assert-ScannerCaptureIdentity([string]$ProgramPath, [string]$Capture) {
+    $program = Get-Content -LiteralPath $ProgramPath -Raw
+    $match = [regex]::Match($program, 'runtime\s*=\s*"(ZZZ-Scanner\.Next-[^"]+)"')
+    if (-not $match.Success -or $match.Groups[1].Value -cne $Capture) {
+        throw 'installer_scanner_capture_mismatch'
+    }
+}
+
 function Read-InstallerPayloadCatalog([string]$RuntimeArchive, [string]$VCArchive, [string]$RuntimeVersion) {
     $runtime = Read-InstallerArchive $RuntimeArchive
     $descriptor = $runtime.Descriptor
     if ($null -eq $descriptor -or $descriptor.version -cne $RuntimeVersion -or $descriptor.accountWriteEnabled -cne $false -or $descriptor.importAccess -cne $false) {
         throw 'installer_runtime_descriptor_mismatch'
     }
+    Assert-ScannerCaptureIdentity (Join-Path $PSScriptRoot '../zzz-scanner-next/Program.cs') $descriptor.capture
     $payload = [Collections.Generic.Dictionary[string,object]]::new($runtime.Files, [StringComparer]::OrdinalIgnoreCase)
     if (-not $payload.Remove('scanner-runtime.json')) { throw 'installer_runtime_descriptor_missing' }
     Assert-InstallerFileSet $descriptor.entries $payload

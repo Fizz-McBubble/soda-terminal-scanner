@@ -100,6 +100,11 @@ public enum ProfileRoutingMode
 
 public static class ScanModeDefaults
 {
+    // Upstream's cloud 1080p benchmark found a confidently mislabeled
+    // sub-stat from a tied template. Keep all streamed fields on PP-OCR.
+    internal static bool AllowsTemplateAssist(bool isCloud, bool shiftedVisualEnvironment) =>
+        !isCloud && !shiftedVisualEnvironment;
+
     public static ScrollAcceptMode ScrollAccept(bool fastMode) =>
         fastMode ? ScrollAcceptMode.EarlyOneRow : ScrollAcceptMode.Safe;
 

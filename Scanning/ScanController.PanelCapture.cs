@@ -40,7 +40,7 @@ public sealed partial class ScanController
         var timeout = TimeSpan.FromMilliseconds(Math.Clamp(timeoutOverrideMs ?? profile.LoadTimeoutMs, 1, profile.LoadTimeoutMs));
         var interval = TimeSpan.FromMilliseconds(PanelCaptureTimingPolicy.ResolvePollDelayMilliseconds(
             Math.Max(5, profile.LoadPollMs),
-            window.ActiveFrameBackend));
+            window.ActiveFrameBackend, window.IsCloud));
         var panelTiming = ResolveEffectivePanelTiming(profile, window, runtimeState, postScrollFirstCell, sceneAdaptivePanelFloorEligible);
         var stabilityDecision = runtimeState.PanelStability.Resolve();
         var settleDelay = Math.Clamp(profile.PanelSettleDelayMs, Math.Max(1, profile.MinPanelSettleDelayMs), 180);
@@ -96,10 +96,10 @@ public sealed partial class ScanController
         var roiKeys = profile.OrderedRoiKeys();
         var lastRoiVisibility = new VisibleRoiEvaluation(0, roiKeys.FirstOrDefault(), null, false, "not_sampled");
         var quickRejectReason = runtimeState.QuickPanelAcceptEnabled ? "waiting_for_panel_change" : "disabled";
-        var unchangedFallbackDelay = TimeSpan.FromMilliseconds(Math.Clamp(
-            profile.PanelUnchangedFallbackMs,
-            Math.Max(1, profile.MinPanelUnchangedFallbackMs),
-            profile.LoadTimeoutMs));
+        var unchangedFallbackDelay = TimeSpan.FromMilliseconds(
+            PanelCaptureTimingPolicy.ResolveUnchangedFallbackMilliseconds(
+                profile.PanelUnchangedFallbackMs, profile.MinPanelUnchangedFallbackMs,
+                profile.LoadTimeoutMs, window.IsCloud));
         var useProbeOnlyBeforeChange = true;
 
         while (DateTime.UtcNow - start < timeout)

@@ -75,7 +75,7 @@ internal static partial class Program
 
                 if (context.Request.HttpMethod == "GET" && path == "/api/health")
                 {
-                    await JsonAsync(context.Response, 200, new JsonObject { ["ok"] = true, ["binding"] = $"127.0.0.1:{Port}", ["discMarkVersion"] = 2, ["accountWriteEnabled"] = false, ["importAccess"] = false }, token);
+                    await JsonAsync(context.Response, 200, new JsonObject { ["ok"] = true, ["binding"] = $"127.0.0.1:{Port}", ["discMarkVersion"] = DiscMarkPlan.Version, ["accountWriteEnabled"] = false, ["importAccess"] = false }, token);
                     return;
                 }
                 if (context.Request.HttpMethod == "GET" && path == "/api/snapshot")

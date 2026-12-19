@@ -1,17 +1,10 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Imaging;
-using System.Globalization;
-using System.Security.Cryptography;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using ZZZScannerNext.Cleaning;
 using ZZZScannerNext.Core;
 using ZZZScannerNext.Ocr;
-using CvRect = System.Drawing.Rectangle;
-using OcrBatchInput = ZZZScannerNext.Ocr.PaddleOcrRecognizer.OcrBatchInput;
 
 namespace ZZZScannerNext.Scanning;
 
@@ -202,10 +195,10 @@ public sealed partial class ScanController
                     await File.WriteAllTextAsync(receipt, requested.Receipt("changed").ToJsonString(), linked.Token);
                     return new ScanSessionResult { OutputDirectory = outputDir, ExportFile = receipt, Diagnostics = sessionDiagnostics };
                 }
-                if (shiftedVisualEnvironment && options.FastOcrAssist)
+                if (options.FastOcrAssist && !ScanModeDefaults.AllowsTemplateAssist(window.IsCloud, shiftedVisualEnvironment))
                 {
                     options.FastOcrAssist = false;
-                    scanLog.Write($"Fast OCR assist disabled for shifted visual environment. visualTransformClass={transformClass}; PP-OCR remains authoritative.");
+                    scanLog.Write($"Fast OCR assist disabled. cloud={window.IsCloud}, visualTransformClass={transformClass}; PP-OCR remains authoritative.");
                 }
 
                 if (options.FastOcrAssist)
@@ -260,7 +253,13 @@ public sealed partial class ScanController
                 // retry even in a neutral visual environment; legacy engines
                 // keep the existing shifted-environment-only behavior.
                 var normalizedRetryEnabled = shiftedVisualEnvironment || options.OcrEngine == OcrEngine.PpOcrV6;
-                ocrWorkers = StartOcrWorkers(queue, ocrResults, outputDir, options, scanLog, ocrWorkerCount, ocrIntraOpThreads, counters, ocrDiagnostics, ocrShadowDataset, fastOcrShadow, fastOcrAssist, fastOcrAssistRecorder, normalizedRetryEnabled, window.IsCloud, linked);
+                // Marking queues only one origin. Finish selecting it before lending
+                // the already-warm preflight recognizer to that single worker.
+                Task[] StartWorkers(IOcrRecognizer? borrowed = null) =>
+                    StartOcrWorkers(queue, ocrResults, outputDir, options, scanLog, ocrWorkerCount, ocrIntraOpThreads,
+                        counters, ocrDiagnostics, ocrShadowDataset, fastOcrShadow, fastOcrAssist, fastOcrAssistRecorder,
+                        normalizedRetryEnabled, window.IsCloud, linked, borrowed);
+                if (options.MarkPlan is null) ocrWorkers = StartWorkers();
                 resultConsumer = StartGuardedOcrTask(() => ConsumeOcrResults(ocrResults, results, r4Records, counters, outputDir, progress, scanLog, options, linked), linked);
                 if (options.MarkPlan is { } markPlan)
                 {
@@ -278,6 +277,7 @@ public sealed partial class ScanController
                         pass: 1, row: 1, isBottom: false, maxColumns: Math.Min(2, markPlan.WarehouseCount), logicalRow: 1,
                         treatBlankAsEnd: false, panelChangeProbeRect: ProfileRectangleOrFallback(window, profile, "panelChangeProbeRect", panel),
                         token: linked.Token, enforceSafeBand: true);
+                    ocrWorkers = StartWorkers(inventoryRecognizer);
                 }
                 else
                     await ProduceCapturesAsync(window, profile, queue, options, runtimeState, counters, progress, scanLog, preflight.InventoryCount, traversalMode, linked.Token);
@@ -354,7 +354,7 @@ public sealed partial class ScanController
                     throw new InvalidDataException("mark_origin_unavailable");
 
                 await SupplementGameMarksAsync(plan, window, profile, options, markPosition, scanLog,
-                    outputDir, observedTotal!.Value, r4Records.Values.Single(), linked.Token);
+                    outputDir, observedTotal!.Value, r4Records.Values.Single(), inventoryRecognizer, linked.Token);
                 return new ScanSessionResult
                 {
                     OutputDirectory = outputDir, ExportFile = Path.Combine(outputDir, "disc-mark-result.json"),

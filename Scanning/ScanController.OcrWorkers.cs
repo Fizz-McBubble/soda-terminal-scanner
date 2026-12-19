@@ -60,10 +60,13 @@ public sealed partial class ScanController
         FastOcrAssistRecorder? fastOcrAssistRecorder,
         bool normalizedRetryEnabled,
         bool isCloud,
-        CancellationTokenSource linked)
+        CancellationTokenSource linked,
+        IOcrRecognizer? borrowed = null)
     {
+        if (borrowed != null && (workerCount != 1 || options.MarkPlan is null))
+            throw new InvalidOperationException("shared_ocr_requires_single_mark_worker");
         return Enumerable.Range(1, workerCount)
-            .Select(workerId => StartGuardedOcrTask(() => ConsumeOcrWorker(queue, ocrResults, outputDir, options, scanLog, workerId, ocrIntraOpThreads, counters, diagnostics, shadowDataset, fastOcrShadow, fastOcrAssist, fastOcrAssistRecorder, normalizedRetryEnabled, isCloud, linked.Token), linked))
+            .Select(workerId => StartGuardedOcrTask(() => ConsumeOcrWorker(queue, ocrResults, outputDir, options, scanLog, workerId, ocrIntraOpThreads, counters, diagnostics, shadowDataset, fastOcrShadow, fastOcrAssist, fastOcrAssistRecorder, normalizedRetryEnabled, isCloud, linked.Token, borrowed), linked))
             .ToArray();
     }
 
@@ -131,9 +134,13 @@ public sealed partial class ScanController
         FastOcrAssistRecorder? fastOcrAssistRecorder,
         bool normalizedRetryEnabled,
         bool isCloud,
-        CancellationToken token)
+        CancellationToken token,
+        IOcrRecognizer? borrowed)
     {
-        using var recognizer = CreateOcrRecognizer(options, outputDir, $"worker-{workerId}", ocrIntraOpThreads, token);
+        using var owned = borrowed == null
+            ? CreateOcrRecognizer(options, outputDir, $"worker-{workerId}", ocrIntraOpThreads, token)
+            : null;
+        var recognizer = borrowed ?? owned!;
         var cleaner = new DriveDiscCleaner(_wikiData);
         var productionRois = options.OcrEngine == OcrEngine.PpOcrV6
             ? PpOcrV6DetailGeometry.LoadProductionRois()
