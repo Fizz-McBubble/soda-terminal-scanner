@@ -233,7 +233,10 @@ internal static class ScanDiagnosticDetails
         double settleElapsedMilliseconds,
         string reason,
         int? scrollbarDeltaPixels = null,
-        double scrollbarPixelsPerRow = 0)
+        double scrollbarPixelsPerRow = 0,
+        ScanController.ScrollbarThumbProbe before = default,
+        ScanController.ScrollbarThumbProbe observed = default,
+        int clientTop = 0)
     {
         var details = new Dictionary<string, object?>
         {
@@ -257,6 +260,19 @@ internal static class ScanDiagnosticDetails
             ["elapsedMs"] = (long)Math.Round(settleElapsedMilliseconds),
             ["reason"] = reason
         };
+        // Existing whitelisted fields, relative to the game client. Omit
+        // missing probes rather than suggesting a zero-height thumb.
+        details["positionFound"] = observed.Found;
+        if (before.Found)
+        {
+            details["expectedThumbStart"] = before.StartY - clientTop;
+            details["expectedThumbEnd"] = before.EndY - clientTop;
+        }
+        if (observed.Found)
+        {
+            details["actualThumbStart"] = observed.StartY - clientTop;
+            details["actualThumbEnd"] = observed.EndY - clientTop;
+        }
         if (scrollbarDeltaPixels is int delta)
         {
             details["scrollbarDeltaPixels"] = Math.Min(Math.Abs((long)delta), 20000);

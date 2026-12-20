@@ -11,6 +11,8 @@ public static class InstallerStartup
             return productIdentity!.Values["DisplayVersion"].Value as string;
         var pointer = PointerStore.ReadValidated(Path.Combine(root, "active.json"), root);
         if (pointer?.Version == ScannerConstants.LockedRuntimeVersion) return ScannerConstants.DisplayVersion;
+        if (pointer?.Version == LegacyRuntimeCatalog.Candidate142Version) return "1.4.2";
+        if (pointer?.Version == LegacyRuntimeCatalog.Published141Version) return "1.4.1";
         if (pointer?.Version == LegacyRuntimeCatalog.Candidate140Version) return "1.4.0";
         // The 1.3.8 and 1.3.9 setups share the same runtime. Without a trusted
         // registration, recognize the earlier package only by its pinned uninstaller.

@@ -26,12 +26,7 @@ public sealed partial class ScanController
         string viewport = "unknown";
         var ocrWorkerCount = options.MarkPlan is null ? ResolveOcrWorkerCount(options) : 1;
         var ocrIntraOpThreads = ResolveOcrIntraOpThreads(options, ocrWorkerCount);
-        var requestedQueueCapacity = Math.Max(1, options.OcrQueueCapacity);
-        var queueCapacity = Math.Max(ocrWorkerCount * Math.Max(1, options.OcrBatchSize) * 4, requestedQueueCapacity);
-        if (options.StopAtNonLevel15)
-        {
-            queueCapacity = Math.Min(queueCapacity, Math.Max(ocrWorkerCount * Math.Max(1, options.OcrBatchSize) * 2, requestedQueueCapacity));
-        }
+        var queueCapacity = ResolveOcrQueueCapacity(options, ocrWorkerCount);
         var queue = new BlockingCollection<DiscCapture>(boundedCapacity: queueCapacity);
         var ocrResults = new BlockingCollection<OcrWorkResult>(boundedCapacity: queueCapacity);
         var counters = new Counters();
@@ -123,7 +118,7 @@ public sealed partial class ScanController
             // Inactive fullscreen clients can temporarily report 0x0. Validate
             // the restored content size before preflight can send game input.
             ppOcrGeometry?.EnsureCompatible(profile, window.ClientScreenRect.Size, window.IsCloud);
-            if (options.MarkPlan is not null && (window.IsCloud || window.ClientScreenRect.Size != new Size(1920, 1080)
+            if (options.MarkPlan is not null && (!DiscMarkGeometry.Supports(window.ClientScreenRect.Size, window.IsCloud)
                 || profile.VisibleColumns != 9 || profile.VisibleRows != 4))
                 throw new InvalidDataException("mark_geometry_unsupported");
             window.BindCaptureContext();

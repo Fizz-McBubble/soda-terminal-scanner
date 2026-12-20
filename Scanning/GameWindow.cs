@@ -35,6 +35,7 @@ public sealed class GameWindow : IDisposable
     public string ActiveFrameBackend => _captureSource.FrameBackendName;
     public string ProcessName { get; }
     public bool IsCloud { get; }
+    internal Point? LastSelectionClick { get; private set; }
     internal Point? LastPointerPosition { get; private set; }
 
     public static GameWindow Find(string processName)
@@ -103,12 +104,23 @@ public sealed class GameWindow : IDisposable
         EnsureInputAllowed();
         SetPointerPosition(point);
         SendLeftClick(durationMs);
+        LastSelectionClick = LastPointerPosition;
+    }
+
+    // Parking the cursor and toggling the selected disc do not select a
+    // different card. A wheel or drag invalidates the previous grid position.
+    internal void ClickDiscMark(DiscMarkGeometry geometry, string desired)
+    {
+        EnsureInputAllowed();
+        SetPointerPosition(geometry.Toggle(desired));
+        SendLeftClick(70);
     }
 
     public void LeftClickCurrent(int durationMs = 0)
     {
         EnsureInputAllowed();
         SendLeftClick(durationMs);
+        LastSelectionClick = LastPointerPosition;
     }
 
     private static void SendLeftClick(int durationMs)
@@ -125,12 +137,14 @@ public sealed class GameWindow : IDisposable
     public void MouseWheel(int delta)
     {
         EnsureInputAllowed();
+        LastSelectionClick = null;
         NativeMethods.mouse_event(NativeMethods.MouseEventWheel, 0, 0, delta, UIntPtr.Zero);
     }
 
     public void LeftDrag(Point start, Point end, int durationMs = 120)
     {
         EnsureInputAllowed();
+        LastSelectionClick = null;
         SetPointerPosition(start);
         NativeMethods.mouse_event(NativeMethods.MouseEventLeftDown, 0, 0, 0, UIntPtr.Zero);
         try

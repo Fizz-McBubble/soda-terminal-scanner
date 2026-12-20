@@ -1,17 +1,17 @@
 # 画面扫描安装程序
 
-Both local and Windows cloud clients use the bundled PP-OCRv6 engine on your PC. Cloud scans allow extra time for delayed frames. Disc marking requires the local 1920 × 1080 client and the updated website. When a disc cannot be uniquely matched, marking stops without dismantling anything.
+Both local and Windows cloud clients use the bundled PP-OCRv6 engine on your PC. Cloud scans allow extra time for delayed frames. Disc marking requires the local Windows client with a 16:9 game area (1280 × 720 to 3840 × 2160), a 9 × 4 inventory grid and the updated website. When a disc cannot be uniquely matched, marking stops without dismantling anything.
 
-## Setup 1.4.1
+## Setup 1.4.3
 
 首次安装可选盘，升级沿用原目录。驱动盘补标需在网页另行确认，请保持导入时的仓库顺序。仅为匹配的无标记盘补锁定或弃置，保留已有标记，不拆解。
 
 
-Windows setup, uninstall and Helper startup diagnostics support Simplified Chinese and English. The Windows display language sets the default. Prepend `--lang en` or `--lang zh-CN` to override it for this launch. Setup 1.4.1 uses Helper 2.4.9 and runtime RC8.36 (Soda fork r48, PP-OCRv6). Setup compares known earlier installers and runtimes against their published hashes before treating their files as owned.
+Windows setup, uninstall and Helper startup diagnostics support Simplified Chinese and English. The Windows display language sets the default. Prepend `--lang en` or `--lang zh-CN` to override it for this launch. Setup 1.4.3 uses Helper 2.4.9 and runtime RC8.40 (Soda fork r52, PP-OCRv6). Setup compares known earlier installers and runtimes against their published hashes before treating their files as owned.
 
 开始菜单中的「Soda Terminal · 画面扫描」启动后台助手并打开扫描工作区；助手不显示独立窗口。安装完成默认关闭安装窗口，返回原网页后连接，不再自动打开第二个网页。已运行的助手按成功处理，不把重复启动误报为无法打开。旧的静默协议快捷入口仅在归属完全匹配时迁移；安装失败恢复原入口，用户修改的入口继续保留。
 
-发布入口为 `Soda-Scanner-Setup.exe`（Windows x64），当前安装器 1.4.1、Helper 2.4.9、锁定 1.0.49 Soda fork r48，运行组件 RC8.36。具体下载大小与 SHA256 以网页发行清单和对应 GitHub Release 为准。玩家下载并打开 EXE 后，首次安装可选盘，升级沿用原位置。可复制安装路径或打开目录。窗口展示准备、安装与完成进度，安装事务执行期间不能关闭；失败后可手动重试。已有安装、残留文件或协议/卸载登记时保留修复和卸载入口，不自动覆盖。也可从 Windows“已安装的应用”卸载。当前安装器可一次卸载全部已交付旧版中大小/SHA匹配的程序组件，无需先升级或逐版卸载；卸载保留扫描结果、日志、未知文件和用户替换的文件。
+发布入口为 `Soda-Scanner-Setup.exe`（Windows x64），当前安装器 1.4.3、Helper 2.4.9、锁定 1.0.49 Soda fork r52，运行组件 RC8.40。具体下载大小与 SHA256 以网页发行清单和对应 GitHub Release 为准。玩家下载并打开 EXE 后，首次安装可选盘，升级沿用原位置。可复制安装路径或打开目录。窗口展示准备、安装与完成进度，安装事务执行期间不能关闭；失败后可手动重试。已有安装、残留文件或协议/卸载登记时保留修复和卸载入口，不自动覆盖。也可从 Windows“已安装的应用”卸载。当前安装器可一次卸载全部已交付旧版中大小/SHA匹配的程序组件，无需先升级或逐版卸载；卸载保留扫描结果、日志、未知文件和用户替换的文件。
 
 历史版本记录：1.1.0 统一安装包、网页、诊断及升级提示的产品版本，保留 1.0.10 的修复：必需描述文件漏装、图标透明掩码与开始菜单入口，内置 Helper 2.3.12 / r28。识别 1.0.8、1.0.9、1.0.10 后可升级；同版可修复。安装完成默认关闭窗口，开始菜单才主动启动助手并打开工作区。组件缺失显示修复，产品版本与助手内部版本分开。以下为 1.0.9 的安装边界记录：窗口和 EXE 使用 Soda 自有图标，显示工具名与安装版本；识别已发布 1.0.8 的有效同根指针时显示“当前 1.0.8 → 安装 1.0.9”和“升级安装”，同版显示修复，陌生/不完整安装不冒充已知版本。安装沿用事务及被替换程序的恢复副本；失败恢复文件与原指针，注册回退仅覆盖仍符合本次同根身份的入口。卸载使用编译入程序的当前与已发布 1.0.8 文件目录，不读取玩家磁盘上的描述文件决定删除；仅删除大小/SHA 相符的程序、完整归属协议和卸载入口，陌生注册值和程序改写保留。
 

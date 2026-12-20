@@ -17,6 +17,17 @@ namespace ZZZScannerNext.Scanning;
 
 public sealed partial class ScanController
 {
+    private static int ResolveOcrQueueCapacity(ScanOptions options, int ocrWorkerCount)
+    {
+        var requestedQueueCapacity = Math.Max(1, options.OcrQueueCapacity);
+        var queueCapacity = Math.Max(ocrWorkerCount * Math.Max(1, options.OcrBatchSize) * 4, requestedQueueCapacity);
+        if (options.StopAtNonLevel15)
+        {
+            queueCapacity = Math.Min(queueCapacity, Math.Max(ocrWorkerCount * Math.Max(1, options.OcrBatchSize) * 2, requestedQueueCapacity));
+        }
+        return queueCapacity;
+    }
+
     private static int ResolveOcrWorkerCount(ScanOptions options)
     {
         if (options.OcrWorkerCount > 0)

@@ -49,11 +49,12 @@ public sealed partial class ScanController
             var grid = ProfileRectangleOrFallback(window, profile, "listGridRect", BuildListGridFallback(window, profile, 4, 9));
             var rows = BuildVisualRowSignatureRects(grid, 4);
             var panel = window.ToScreenRectangle(profile.Rectangle("detailPanel"));
-            if (panel.Size != new Size(450, 517)) throw new InvalidDataException("mark_geometry_unsupported");
-            var rois = PpOcrV6DetailGeometry.LoadProductionRois();
+            var geometry = new DiscMarkGeometry(window.ClientScreenRect);
+            var rois = PpOcrV6DetailGeometry.ResolveProductionRois(
+                panel.Size, PpOcrV6DetailGeometry.LoadProductionRois());
             var cleaner = new DriveDiscCleaner(_wikiData);
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            var equippedBadge = new Rectangle(panel.X + 66, panel.Y + 66, 25, 25);
+            var equippedBadge = geometry.EquippedBadge;
             var offset = profile.Point("driveDiscOffset");
             var step = profile.Point("driveDiscStep");
             var client = window.ClientScreenRect;
@@ -81,7 +82,7 @@ public sealed partial class ScanController
                     offset.Y + step.Y * visualRow));
                 var point = DriveDiscSelectionGeometry.Center(anchor, client, profile);
                 var card = SelectionProbeRect(window, point, profile);
-                void Park() => window.MoveCursor(new Point(client.X + 938, client.Y + 102));
+                void Park() => window.MoveCursor(geometry.Park);
                 window.LeftClick(point, 70);
                 Park();
                 string? Read()
@@ -126,7 +127,7 @@ public sealed partial class ScanController
                     if (signature is null || !AreProbesStable(signature, CreateSignatures(current, rois)))
                         throw new InvalidDataException("mark_position_uncertain");
                     Guard();
-                    window.LeftClick(new Point(client.X + (desired == "locked" ? 1529 : 1447), client.Y + 834), 70);
+                    window.ClickDiscMark(geometry, desired);
                     Park();
                 }, ms => Task.Delay(ms, token));
                 if (applied != null)
@@ -211,8 +212,8 @@ public sealed partial class ScanController
     // A small portrait beside the slot number indicates equipment.
     private static bool Unoccupied(CapturedFrame badge)
     {
-        for (var y = 0; y < 25; y += 2)
-        for (var x = 0; x < 25; x += 2)
+        for (var y = 0; y < badge.Height; y++)
+        for (var x = 0; x < badge.Width; x++)
         {
             var pixel = badge.GetPixel(x, y);
             if (Math.Max(pixel.R, Math.Max(pixel.G, pixel.B)) > 60) return false;

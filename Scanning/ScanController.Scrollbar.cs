@@ -31,14 +31,25 @@ public sealed partial class ScanController
         int? maximumCandidateHeight = null)
     {
         var bounds = ScrollbarProbeBounds(window, profile, includeThumbEnds);
-        using var image = window.CaptureFrame(bounds);
-        return ExtractScrollbarThumbProbe(
-            image,
-            bounds,
-            bounds,
-            profile.Color("scrollBar"),
-            Math.Max(0, profile.ColorTolerance),
-            maximumCandidateHeight);
+        // Fractional scaling can shift the grey strip outside the five-pixel
+        // probe. Capture once so the centre and its neighbours share a frame.
+        var area = Rectangle.Intersect(Rectangle.Inflate(bounds, 4, 0), window.ClientScreenRect);
+        using var image = window.CaptureFrame(area);
+        return LocateScrollbarThumb(image, area, bounds, profile.Color("scrollBar"),
+            Math.Max(0, profile.ColorTolerance), maximumCandidateHeight);
+    }
+
+    internal static ScrollbarThumbProbe LocateScrollbarThumb(
+        CapturedFrame image, Rectangle area, Rectangle bounds, Color expected, int tolerance,
+        int? maximumCandidateHeight)
+    {
+        var centre = ExtractScrollbarThumbProbe(image, area, bounds, expected, tolerance, maximumCandidateHeight);
+        if (centre.Found && centre.EndY - centre.StartY >= 2) return centre;
+        // Do not relax the colour or the top edge. Recover only a unique,
+        // connected, multi-column thumb within the same track.
+        var neighbour = ExtractBoundedScrollbarThumbProbe(
+            image, area, 0, 0, expected, tolerance, maximumCandidateHeight ?? bounds.Height - 1);
+        return neighbour.Found && neighbour.EndY - neighbour.StartY >= 4 ? neighbour : default;
     }
 
     private static Rectangle ScrollbarProbeBounds(GameWindow window, ScanProfile profile, bool includeThumbEnds = false)
@@ -76,21 +87,24 @@ public sealed partial class ScanController
             return default;
         }
 
-        var bestStart = -1;
+        var bestStart = 0;
+        var found = false;
         var bestEnd = -1;
         var bestCenterX = bounds.Left + bounds.Width / 2;
-        var currentStart = -1;
+        var currentStart = 0;
+        var running = false;
         var currentXCounts = new int[bounds.Width];
 
         void CompleteRun(int endY)
         {
-            if (currentStart < 0)
+            if (!running)
             {
                 return;
             }
 
-            if (bestStart < 0 || endY - currentStart > bestEnd - bestStart)
+            if (!found || endY - currentStart > bestEnd - bestStart)
             {
+                found = true;
                 bestStart = currentStart;
                 bestEnd = endY;
                 long weightedX = 0;
@@ -106,7 +120,7 @@ public sealed partial class ScanController
                     : bounds.Width / 2);
             }
 
-            currentStart = -1;
+            running = false;
             Array.Clear(currentXCounts);
         }
 
@@ -124,7 +138,8 @@ public sealed partial class ScanController
 
             if (matched)
             {
-                currentStart = currentStart < 0 ? minY + localY : currentStart;
+                if (!running) currentStart = minY + localY;
+                running = true;
             }
             else
             {
@@ -136,16 +151,16 @@ public sealed partial class ScanController
         // Preserve the proven detector for ordinary (including narrow or
         // antialiased) thumbs. Only recover an oversized row union that reset
         // would otherwise reject. Never split an oversized connected region.
-        if (bestStart >= 0 && maximumCandidateHeight is int maximumHeight
+        if (found && maximumCandidateHeight is int maximumHeight
             && bestEnd - bestStart + 1 > maximumHeight)
         {
             return ExtractBoundedScrollbarThumbProbe(
                 image, bounds, localLeft, localTop, expected, tolerance, maximumHeight);
         }
 
-        return bestStart < 0
+        return !found
             ? default
-            : new ScrollbarThumbProbe(true, bestStart, bestEnd, bestCenterX, (bestStart + bestEnd) / 2);
+            : new ScrollbarThumbProbe(true, bestStart, bestEnd, bestCenterX, bestStart + (bestEnd - bestStart) / 2);
     }
 
     private static ScrollbarThumbProbe ExtractBoundedScrollbarThumbProbe(

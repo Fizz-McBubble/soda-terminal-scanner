@@ -389,6 +389,7 @@ public sealed partial class ScanController
                     lastResetThumb.StartY,
                     lastResetThumb.EndY),
             resetBeforeProbe: true,
+            hasObservedThumb: () => resetThumbHeight > 0,
             fallbackReset: () =>
             {
                 token.ThrowIfCancellationRequested();

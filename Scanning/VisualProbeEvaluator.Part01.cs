@@ -36,7 +36,8 @@ internal static class ScrollTopResetCoordinator
         Func<bool>? captureTopPosition = null,
         bool resetBeforeProbe = false,
         Func<long>? monotonicElapsedMilliseconds = null,
-        Action? fallbackReset = null)
+        Action? fallbackReset = null,
+        Func<bool>? hasObservedThumb = null)
     {
         ArgumentNullException.ThrowIfNull(captureTopPixel);
         ArgumentNullException.ThrowIfNull(wheelUp);
@@ -256,6 +257,9 @@ internal static class ScrollTopResetCoordinator
                 TraceOutcome(ScrollTopResetTraceKind.Confirmed, "wheel", batch);
                 return Result(true, "wheel", batch);
             }
+            // With no usable thumb anywhere, another 988 wheel events give no
+            // position evidence. Try the existing fallback and keep its two-sample check.
+            if (batch >= 3 && hasObservedThumb?.Invoke() == false) break;
         }
 
         if (!HasTime()) return DeadlineResult(batch);
@@ -360,6 +364,24 @@ internal static class RowVisualSignatureExtractor
 
     public static RowVisualSignature Create(CapturedFrame image, Rectangle rect) =>
         Create(image.Width, image.Height, image.GetPixel, rect);
+
+    // ZztIsolation/ZZZ-Scanner.Next scanner-1.0.52 (MIT), see LICENSE.
+    public static RowVisualSignature CreateAveraged(CapturedFrame image, Rectangle rect)
+    {
+        // Fractional row pitches at 720p/900p round neighboring rows to different pixel phases.
+        // Average a local footprint so a one-pixel raster offset cannot create a strong conflict.
+        Color Pixel(int x, int y)
+        {
+            var red = 0; var green = 0; var blue = 0;
+            for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++)
+            {
+                var color = image.GetPixel(Math.Clamp(x + dx, 0, image.Width - 1), Math.Clamp(y + dy, 0, image.Height - 1));
+                red += color.R; green += color.G; blue += color.B;
+            }
+            return Color.FromArgb(red / 9, green / 9, blue / 9);
+        }
+        return Create(image.Width, image.Height, Pixel, rect);
+    }
 
     public static int Distance(RowVisualSignature left, RowVisualSignature right)
     {

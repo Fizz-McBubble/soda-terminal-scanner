@@ -49,10 +49,39 @@ public sealed partial class ScanController
         // Observe the current row at its existing pointer position. Releasing
         // before this baseline would create an unnecessary out/in/out detour.
         // The post-wheel release proof below remains mandatory.
-        var beforeViewport = CaptureViewportSignatures(window, profile, listGridRect, rowSignatureRects.Count);
+        var grid = SelectionAnchorGeometry.FromProfile(profile, window.ClientScreenRect, listGridRect);
+        var expected = upward ? null : ScrollCell.LastClick(grid, window.LastSelectionClick, listGridRect);
+        if (expected?.Row == 1) expected = null; // may leave the visible list during sparse marking
+        ViewportSignatures ReadViewport(bool detect) => CaptureViewportSignatures(
+            window, profile, listGridRect, rowSignatureRects.Count, detect ? grid : null);
+        var beforeViewport = ReadViewport(expected.HasValue);
+        ScrollCell? baseline = null;
+        if (expected.HasValue)
+        {
+            // Reject a previous click still visible in a delayed GDI/cloud frame.
+            for (var sample = 1; sample <= 4; sample++)
+            {
+                var prior = beforeViewport;
+                await Task.Delay(pollMilliseconds, token);
+                beforeViewport = ReadViewport(true);
+                if (ScrollCell.BaselineReady(expected, prior.Selection, beforeViewport.Selection,
+                    SignatureDistance(prior.Grid, beforeViewport.Grid)))
+                {
+                    baseline = expected;
+                    break;
+                }
+                if (sample >= 2 && prior.Selection is null && beforeViewport.Selection is null) break;
+            }
+            // Never retransmit on the basis of a stale selected cell.
+            if (!baseline.HasValue && beforeViewport.Selection.HasValue) maxTicks = 1;
+            scanLog.WriteEvent("ROW_SELECTION_BASELINE", $"expected={expected}, confirmed={baseline.HasValue}");
+        }
         var beforeGrid = beforeViewport.Grid;
-        var beforeRows = beforeViewport.Rows;
-        var beforeScrollbar = CaptureScrollbarThumbProbe(window, profile);
+        var beforeRows = baseline.HasValue ? beforeViewport.Bands! : beforeViewport.Rows;
+        // The colour anchors are inside the thumb. Cropping its upper end
+        // halves a 4 px first shift to 2 px in a large inventory.
+        var beforeScrollbar = CaptureScrollbarThumbProbe(window, profile, includeThumbEnds: true);
+        var observedScrollbar = default(ScrollbarThumbProbe);
         var scrollbarPixelsPerRow = ScrollbarPixelsPerLogicalRow(window, profile, beforeScrollbar, maxVisibleTop);
         var latestViewport = beforeViewport;
         var previousObservedGrid = beforeGrid;
@@ -100,7 +129,7 @@ public sealed partial class ScanController
                 }
 
                 var signatureWatch = Stopwatch.StartNew();
-                latestViewport = CaptureViewportSignatures(window, profile, listGridRect, rowSignatureRects.Count);
+                latestViewport = ReadViewport(baseline.HasValue);
                 signatureWatch.Stop();
                 signatureMilliseconds += signatureWatch.Elapsed.TotalMilliseconds;
                 var movedDistance = SignatureDistance(beforeGrid, latestViewport.Grid);
@@ -108,15 +137,16 @@ public sealed partial class ScanController
                 previousObservedGrid = latestViewport.Grid;
                 var verification = upward
                     ? VerifyOneRowUp(beforeRows, latestViewport.Rows)
-                    : VerifyOneRowDown(beforeRows, latestViewport.Rows);
+                    : VerifyOneRowDown(beforeRows, latestViewport.Bands ?? latestViewport.Rows);
                 var structuralEvidence = RowAdvanceEvaluator.Evaluate(
                     verification.NoMoveScore,
                     verification.OneRowScore,
                     verification.TwoRowScore,
-                    movedDistance);
+                    baseline.HasValue ? verification.NoMoveScore : movedDistance);
                 // Noisy-grid acceptance requires two actual scrollbar samples;
                 // dropping the second probe would make that proof unreachable.
-                var scrollbar = CaptureScrollbarThumbProbe(window, profile);
+                var scrollbar = CaptureScrollbarThumbProbe(window, profile, includeThumbEnds: true);
+                observedScrollbar = scrollbar;
                 var directionalScrollbarDelta = DirectionalScrollbarDelta(beforeScrollbar, scrollbar, upward);
                 var evidence = directionalScrollbarDelta is int pixelDelta
                     ? RowAdvanceEvaluator.ReconcileScrollbarPosition(structuralEvidence, pixelDelta, scrollbarPixelsPerRow)
@@ -143,6 +173,8 @@ public sealed partial class ScanController
                     evidence = evidence with { Decision = RowAdvanceDecision.Ambiguous, Strong = false,
                         Reason = "scrollbar_grid_movement_conflict" };
                 }
+                evidence = ScrollCell.Reconcile(baseline, latestViewport.Selection, structuralEvidence,
+                    evidence, directionalScrollbarDelta, scrollbarPixelsPerRow);
                 var observation = new RowScrollObservation(evidence, frameDistance, directionalScrollbarDelta);
                 if (!upward && hover.Observe(phase, observation, structuralEvidence, scrollbarPixelsPerRow))
                 {
@@ -201,11 +233,12 @@ public sealed partial class ScanController
             RowAdvanceDecision? releaseDecision = null;
             var releaseStableFrames = 0;
             var previousReleaseGrid = latestViewport.Grid;
+            RowScrollObservation? previousRelease = null;
             for (var releaseSample = 1; releaseSample <= VerifiedScrollReleaseSamples; releaseSample++)
             {
                 await Task.Delay(pollMilliseconds, token);
                 var signatureWatch = Stopwatch.StartNew();
-                var releasedViewport = CaptureViewportSignatures(window, profile, listGridRect, rowSignatureRects.Count);
+                var releasedViewport = ReadViewport(baseline.HasValue);
                 signatureWatch.Stop();
                 signatureMilliseconds += signatureWatch.Elapsed.TotalMilliseconds;
                 var movedDistance = SignatureDistance(beforeGrid, releasedViewport.Grid);
@@ -214,20 +247,28 @@ public sealed partial class ScanController
                 latestViewport = releasedViewport;
                 var verification = upward
                     ? VerifyOneRowUp(beforeRows, releasedViewport.Rows)
-                    : VerifyOneRowDown(beforeRows, releasedViewport.Rows);
+                    : VerifyOneRowDown(beforeRows, releasedViewport.Bands ?? releasedViewport.Rows);
                 var releaseStructuralEvidence = RowAdvanceEvaluator.Evaluate(
                     verification.NoMoveScore,
                     verification.OneRowScore,
                     verification.TwoRowScore,
-                    movedDistance);
-                var releaseScrollbar = CaptureScrollbarThumbProbe(window, profile);
+                    baseline.HasValue ? verification.NoMoveScore : movedDistance);
+                var releaseScrollbar = CaptureScrollbarThumbProbe(window, profile, includeThumbEnds: true);
+                observedScrollbar = releaseScrollbar;
                 var releaseScrollbarDelta = DirectionalScrollbarDelta(beforeScrollbar, releaseScrollbar, upward);
                 var releaseEvidence = releaseScrollbarDelta is int releasePixelDelta
                     ? RowAdvanceEvaluator.ReconcileScrollbarPosition(releaseStructuralEvidence, releasePixelDelta, scrollbarPixelsPerRow)
                     : releaseStructuralEvidence;
+                releaseEvidence = ScrollCell.Reconcile(baseline, releasedViewport.Selection,
+                    releaseStructuralEvidence, releaseEvidence, releaseScrollbarDelta, scrollbarPixelsPerRow);
                 finalObservation = new RowScrollObservation(releaseEvidence, frameDistance, releaseScrollbarDelta);
 
-                if (RowScrollCoordinator.IsAcceptanceStable(finalObservation)
+                // As in settle, two strong samples of the same displacement can
+                // corroborate animated frames. Still require two accepted frames.
+                var stable = baseline.HasValue ? finalObservation.Stable
+                    : RowScrollCoordinator.IsAcceptanceStable(finalObservation, previousRelease);
+                previousRelease = finalObservation;
+                if (stable
                     && releaseEvidence.Decision is RowAdvanceDecision.OneRow or RowAdvanceDecision.TwoRows)
                 {
                     if (releaseDecision == releaseEvidence.Decision)
@@ -293,7 +334,10 @@ public sealed partial class ScanController
             result.SettleElapsedMilliseconds,
             evidence.Reason,
             finalObservation.ScrollbarPixelDelta,
-            scrollbarPixelsPerRow);
+            scrollbarPixelsPerRow,
+            beforeScrollbar,
+            observedScrollbar,
+            window.ClientScreenRect.Top);
         scanLog.WriteEvent("ROW_SCROLL_TIMING", $"direction={direction}, phase={observationPhase}, fromTop={visibleTopLogicalRow}, toTop={targetTop}, tick={result.Tick}/{maxTicks}, scroll_tick_wait_ms={wheelWaitMilliseconds:F1}, list_stable_ms={Math.Max(0, totalWatch.Elapsed.TotalMilliseconds - wheelWaitMilliseconds - signatureMilliseconds):F1}, row_signature_ms={signatureMilliseconds:F1}, settle_samples={result.SettleSamples}, settle_elapsed_ms={result.SettleElapsedMilliseconds:F1}, post_scroll_viewport_ms={totalWatch.Elapsed.TotalMilliseconds:F1}");
 
         if (!provisionalAccepted)
@@ -396,16 +440,17 @@ public sealed partial class ScanController
     }
 
     private static ViewportSignatures CaptureViewportSignatures(
-        GameWindow window, ScanProfile profile, Rectangle listGridRect, int rowCount)
+        GameWindow window, ScanProfile profile, Rectangle listGridRect, int rowCount, SelectionAnchorGeometry? grid)
     {
         using var image = window.CaptureFrame(listGridRect);
         var rows = DriveDiscSelectionGeometry.ReadRows(image, listGridRect, window.ClientScreenRect, profile, rowCount);
         return new ViewportSignatures(
             CreateSignature(image, new Rectangle(System.Drawing.Point.Empty, image.Size)),
-            rows);
+            rows, grid is { } geometry ? ScrollCell.Detect(image, geometry) : null,
+            grid is { } selected ? ScrollCell.ReadBands(image, selected) : null);
     }
 
-
-    private readonly record struct ViewportSignatures(ImageSignature Grid, RowVisualSignature[] Rows);
+    private readonly record struct ViewportSignatures(ImageSignature Grid, RowVisualSignature[] Rows,
+        ScrollCell? Selection, RowVisualSignature[]? Bands);
 
 }

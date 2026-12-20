@@ -249,7 +249,10 @@ internal sealed class RowHoverRelease
         if (sample.FrameDistance > RowScrollCoordinator.StableFrameTolerance
             || sample.Evidence.Reason is not ("scrollbar_position_between_rows" or "scrollbar_grid_movement_conflict")
             || sample.ScrollbarPixelDelta is not int delta || delta < 0 || delta >= pixelsPerRow
-            || structure.Decision != RowAdvanceDecision.NoMove || !structure.Strong)
+            // A stable half-step may resemble the old row, the next row or
+            // neither. Releasing hover only requests another observation, never a click.
+            || structure.Decision == RowAdvanceDecision.TwoRows
+            || structure.BestScore > RowAdvanceEvaluator.MatchTolerance)
         {
             matches = 0;
             return false;
