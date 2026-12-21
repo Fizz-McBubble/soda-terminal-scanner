@@ -12,6 +12,13 @@ internal static class RowAdvanceEvaluator
     public const int StrongMargin = 18;
     public const int MovementTolerance = 6;
 
+    // The thumb is sampled at integer pixels. At 720p near a full inventory,
+    // a single row ~1.2 px long occasionally moves two pixels. Trust that
+    // ambiguous distance only with an independent positive one-row match.
+    internal static bool RoundedOne(RowAdvanceEvidence grid, int? delta, double pitch) =>
+        delta == 2 && pitch > 1 && pitch <= 4d / 3 &&
+        grid is { Strong: true, Decision: RowAdvanceDecision.OneRow, UsesScrollbarPosition: false };
+
     public static RowAdvanceEvidence ReconcileScrollbarPosition(
         RowAdvanceEvidence structuralEvidence,
         int directionalPixelDelta,
@@ -36,6 +43,7 @@ internal static class RowAdvanceEvaluator
         var estimatedRows = Math.Max(0, (int)Math.Round(
             Math.Max(0, directionalPixelDelta) / pixelsPerRow,
             MidpointRounding.AwayFromZero));
+        if (RoundedOne(structuralEvidence, directionalPixelDelta, pixelsPerRow)) estimatedRows = 1;
         var residual = Math.Abs(directionalPixelDelta - estimatedRows * pixelsPerRow);
         if (residual > alignmentTolerance)
         {

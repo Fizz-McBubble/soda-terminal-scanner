@@ -223,5 +223,10 @@
     "version": "1.4.3",
     "size": 36102832,
     "sha256": "170ffc7ad090b602dc75769887fa3d44257a9c69b351625a2bf9c8fedafe20ae"
+  },
+  {
+    "version": "1.4.4",
+    "size": 36103560,
+    "sha256": "598a28d406f19939912e8bf58fcd37620910b5294afd5dc78b798ae692dd7518"
   }
 ]

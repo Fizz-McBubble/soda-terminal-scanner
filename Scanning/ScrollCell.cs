@@ -73,7 +73,8 @@ internal readonly record struct ScrollCell(int Row, int Column)
                 ? combined : conflict;
         if (shift != 1 || combined.Decision == RowAdvanceDecision.TwoRows ||
             structure.Strong && structure.Decision is RowAdvanceDecision.NoMove or RowAdvanceDecision.TwoRows ||
-            pixels < 0 || pitch >= 1 && pixels > pitch * 1.5)
+            pixels < 0 || pitch >= 1 && pixels > pitch * 1.5 &&
+            !RowAdvanceEvaluator.RoundedOne(structure, pixels, pitch))
             return conflict;
         // Two stable pre-wheel frames bind the unique outline to the last
         // click. With aligned interiors, a weak texture match or sub-pixel

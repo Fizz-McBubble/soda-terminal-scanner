@@ -31,9 +31,10 @@ internal sealed class RowReleaseProof(ScrollCell? baseline, bool cloud, double p
         var frame = new RowScrollObservation(final, frameDistance, delta);
         var sameThumb = lastDelta == delta && delta > 0;
         var one = RowAdvanceDecision.OneRow;
+        var roundedOne = RowAdvanceEvaluator.RoundedOne(structure, delta, pitch);
         var thumbOne = delta > 0 && pitch >= 1 && Math.Abs(delta.Value - pitch) <= Math.Max(1.0, pitch * .25)
-            && delta.Value <= pitch * 1.5;
-        var blocked = delta < 0 || pitch >= 1 && delta > pitch * 1.5 ||
+            && (delta.Value <= pitch * 1.5 || roundedOne);
+        var blocked = delta < 0 || pitch >= 1 && delta > pitch * 1.5 && !roundedOne ||
             structure.Strong && structure.Decision is RowAdvanceDecision.TwoRows or RowAdvanceDecision.NoMove;
         var aligned = baseline is { } start && cell is { } end &&
             start.Column == end.Column && start.Row == end.Row + 1;

@@ -170,7 +170,8 @@ public sealed partial class ScanController
                 var estimatedScrollbarRows = directionalScrollbarDelta is int overshotPixelDelta && scrollbarPixelsPerRow >= 1
                     ? Math.Max(0, overshotPixelDelta) / scrollbarPixelsPerRow
                     : (double?)null;
-                if (estimatedScrollbarRows > 1.5)
+                if (estimatedScrollbarRows > 1.5 && !RowAdvanceEvaluator.RoundedOne(
+                    structuralEvidence, directionalScrollbarDelta, scrollbarPixelsPerRow))
                 {
                     evidence = evidence with
                     {
