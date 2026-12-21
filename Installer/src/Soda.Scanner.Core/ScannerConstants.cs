@@ -6,7 +6,7 @@ public static class ScannerConstants
     public const string LockedReleaseTag = "scanner-runtime-v18.0.0-rc.8.42-local.20261221";
     public const string LockedAssetName = "soda-scanner-runtime-18-rc8-42-local-20261221-win-x64.zip";
     public const long LockedAssetSize = 142504674L;
-    public const string LockedAssetSha256 = "bd85f95755cf74056e02585d2d5fa1f0ad2b1f02e90788b5dd67d71c4cc5b6dc";
+    public const string LockedAssetSha256 = "575467ca10a2ac3adf3052877842ae41b240d3f91db528cf28b67e2a053d1b02";
 
     public const string DisplayName = "Soda Terminal · 画面扫描";
     public const string DisplayVersion = "1.4.5";
