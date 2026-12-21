@@ -345,7 +345,7 @@ public sealed partial class ScanController
             }
 
             visibleTopLogicalRow = Math.Min(maxVisibleTop, visibleTopLogicalRow + rowsAdvanced);
-            positionGuard.BindVerifiedPosition(visibleTopLogicalRow);
+            positionGuard.BindVerifiedPosition(visibleTopLogicalRow, scroll.VerifiedThumb);
             lastScrollChangedViewport = true;
             lastScrollRecoveredStationaryEdgeClick = false;
             scanLog.WriteEvent("OVERLAP_SCROLL_ACCEPTED", $"iteration={iteration}, fromTop={beforeTop}, toTop={visibleTopLogicalRow}, rowsAdvanced={rowsAdvanced}, decision={signatureEvidence.Decision}, signatureBestRows={signatureEvidence.BestRows}, signatureBestScore={signatureEvidence.BestScore}, signatureSecondScore={signatureEvidence.SecondScore}, signatureMargin={signatureEvidence.Margin}, reason={signatureEvidence.Reason}, scannedThisViewport={scannedThisViewport}, scannedRows={scannedLogicalRows.Count}/{totalRows}");

@@ -15,8 +15,6 @@ public sealed partial class ScanController
     private const int VerifiedScrollDetentBurstCount = 1;
     private const int VerifiedScrollDetentBurstIntervalMs = 20;
     private const int VerifiedScrollHoverSettleMilliseconds = 40;
-    private const int VerifiedScrollReleaseSamples = 6;
-    private const int VerifiedScrollReleaseStableFrames = 2;
     private const int SignatureColumns = 8;
     private const int SignatureRows = 4;
 

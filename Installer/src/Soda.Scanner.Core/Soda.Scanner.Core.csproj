@@ -42,6 +42,7 @@
     <EmbeddedResource Include="runtime-files-1.4.0.json" />
     <EmbeddedResource Include="runtime-files-1.4.1.json" />
     <EmbeddedResource Include="runtime-files-1.4.2.json" />
+    <EmbeddedResource Include="runtime-files-1.4.3.json" />
     <EmbeddedResource Include="historical-stubs.json" />
     <EmbeddedResource Include="vc-runtime-input.json" />
     <EmbeddedResource Include="$(VCRuntimeArchivePath)" Link="vc-runtime-14.44.35211-x64.zip" />

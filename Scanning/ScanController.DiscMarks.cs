@@ -20,9 +20,11 @@ public sealed partial class ScanController
         var receipt = Path.Combine(directory, "disc-mark-result.json");
         var stop = Path.GetFullPath(Path.Combine(directory, "..", "disc-mark-stop"));
         int locked = 0, discarded = 0, visited = 0;
-        void Save(string phase)
+        void Save(string phase, string? issue = null)
         {
-            var body = plan.Receipt(phase, locked, discarded, visited).ToJsonString();
+            var summary = plan.Receipt(phase, locked, discarded, visited);
+            if (issue is not null) summary["issue"] = issue;
+            var body = summary.ToJsonString();
             File.WriteAllText(receipt + ".tmp", body);
             File.Move(receipt + ".tmp", receipt, true);
         }
@@ -51,7 +53,7 @@ public sealed partial class ScanController
             var panel = window.ToScreenRectangle(profile.Rectangle("detailPanel"));
             var geometry = new DiscMarkGeometry(window.ClientScreenRect);
             var rois = PpOcrV6DetailGeometry.ResolveProductionRois(
-                panel.Size, PpOcrV6DetailGeometry.LoadProductionRois());
+                panel.Size, PpOcrV6DetailGeometry.LoadProductionRois(), window.IsCloud);
             var cleaner = new DriveDiscCleaner(_wikiData);
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var equippedBadge = geometry.EquippedBadge;
@@ -71,8 +73,12 @@ public sealed partial class ScanController
                     var shift = await ScrollSafeBandOneRowWithRetryAsync(window, profile, options.ScrollAcceptMode,
                         grid, rows, top, maxTop, false, log, options.ScrollTickDelayOverrideMs, token);
                     if (!shift.Success || shift.RowsAdvanced != 1 || top >= maxTop)
-                        throw new InvalidDataException("mark_position_uncertain");
-                    guard.BindVerifiedPosition(++top);
+                    {
+                        var cause = shift.DiagnosticDetails?.GetValueOrDefault("releaseCause") as string;
+                        Save("changed", cause ?? "row_uncertain");
+                        return;
+                    }
+                    guard.BindVerifiedPosition(++top, shift.VerifiedThumb);
                     visited++;
                     Save("applying");
                 }
@@ -125,11 +131,13 @@ public sealed partial class ScanController
                     Guard();
                     using var current = window.CaptureFrame(panel);
                     if (signature is null || !AreProbesStable(signature, CreateSignatures(current, rois)))
-                        throw new InvalidDataException("mark_position_uncertain");
+                        throw new InvalidDataException("mark_panel_changed");
                     Guard();
+                    if (window.ClientScreenRect != client || Read() != "clear")
+                        throw new InvalidDataException("mark_panel_changed");
                     window.ClickDiscMark(geometry, desired);
                     Park();
-                }, ms => Task.Delay(ms, token));
+                }, ms => Task.Delay(ms, token), window.IsCloud);
                 if (applied != null)
                 {
                     if (applied == "locked") locked++;
@@ -140,9 +148,14 @@ public sealed partial class ScanController
             }
             Save("done");
         }
-        catch (InvalidDataException ex) when (ex.Message == "mark_position_uncertain")
+        catch (InvalidDataException ex) when (ex.Message is "mark_position_uncertain" or "mark_readback_uncertain" or "mark_panel_changed")
         {
-            Save("changed");
+            Save("changed", ex.Message switch
+            {
+                "mark_readback_uncertain" => "readback_uncertain",
+                "mark_panel_changed" => "panel_changed",
+                _ => "identity_uncertain"
+            });
         }
         catch
         {
@@ -173,7 +186,7 @@ public sealed partial class ScanController
     }
 
     internal static async Task<string?> ApplySelectedMarkAsync(Func<string?> read, Func<string> resolve,
-        Action<string> click, Func<int, Task> wait)
+        Action<string> click, Func<int, Task> wait, bool cloud = false)
     {
         string? desired = null;
         // Only poll while the selection or toggle is settling. After the first
@@ -182,22 +195,28 @@ public sealed partial class ScanController
         {
             // Mouse-up has already followed a 70 ms press. Poll earlier on a
             // stable client, keeping the two-frame gap and the slow-client budget.
-            var delay = afterClick ? 40 : 70;
+            var delay = cloud ? 120 : afterClick ? 40 : 70;
             await wait(delay);
-            var retryBudget = 900 - delay;
+            var retryBudget = (cloud ? 1800 : 900) - delay;
             for (;;)
             {
                 var state = read();
                 if (state == expected)
                 {
-                    var settling = wait(80);
+                    // Only read the delayed render surface. Never resend a toggle.
+                    if (cloud)
+                    {
+                        await wait(110);
+                        if (read() != expected) return false;
+                    }
+                    var settling = wait(cloud ? 110 : 80);
                     if (!afterClick) desired = resolve();
                     await settling;
                     return read() == expected;
                 }
                 if (state != "unknown" && !(afterClick && state == "clear")) return false;
                 if (retryBudget <= 0) return false;
-                var pause = Math.Min(50, retryBudget);
+                var pause = Math.Min(cloud ? 80 : 50, retryBudget);
                 await wait(pause);
                 retryBudget -= pause;
             }

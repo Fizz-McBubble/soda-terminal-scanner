@@ -12,10 +12,19 @@ public sealed partial class ScanController
         private bool _bound;
         private WarehouseMonitorSignature? _headerBaseline;
 
-        public void BindVerifiedPosition(int visibleTop)
+        public void BindVerifiedPosition(int visibleTop, ScrollbarThumbProbe verified = default)
         {
             if (!enabled) return;
-            _expected = CaptureScrollbarThumbProbe(window, profile, includeThumbEnds: true);
+            // Preserve the accepted release position across the hand-off. A delayed
+            // rebound must never become the reference for the following row.
+            _expected = verified.Found ? verified : CaptureScrollbarThumbProbe(window, profile, includeThumbEnds: true);
+            for (int sample = 0; !_expected.Found && sample < 5; sample++)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!window.IsCaptureContextCurrent()) break;
+                if (token.WaitHandle.WaitOne(window.IsCloud ? 80 : 35)) token.ThrowIfCancellationRequested();
+                _expected = CaptureScrollbarThumbProbe(window, profile, includeThumbEnds: true);
+            }
             if (!_expected.Found) throw NavigationFailure("无法绑定扫描行的滚动条位置。",
                 new Dictionary<string, object?> { ["phase"] = "traversal_position", ["reason"] = "scrollbar_position_missing", ["visibleTopLogicalRow"] = visibleTop, ["positionFound"] = false });
             if (_headerBaseline is null)
@@ -26,6 +35,7 @@ public sealed partial class ScanController
             }
             _visibleTop = visibleTop;
             _bound = true;
+            if (verified.Found) Verify();
             window.ConfigureTraversalPositionGuard(Verify);
             log.WriteEvent("TRAVERSAL_POSITION_BOUND", $"visibleTopLogicalRow={_visibleTop}, thumb={_expected.StartY}-{_expected.EndY}");
         }

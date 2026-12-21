@@ -36,6 +36,18 @@ internal sealed class PpOcrV6CaptureGeometryContract
             fields);
     }
 
+    internal static bool SupportsClient(Size clientSize, bool isCloud)
+    {
+        // Cloud presets do not expose a resolution setting. Their render surface
+        // can differ slightly from 16:9 (live large window: 2130x1190). Admit at
+        // most 1% height deviation only for an identified cloud render window.
+        // The local contract keeps its established 1px bound.
+        var rounding = isCloud ? Math.Max(2, clientSize.Width * 9.0 / 16 * 0.01) : 1;
+        return clientSize.Width >= 1280 && clientSize.Width <= 3840
+            && clientSize.Height >= 720 - (isCloud ? 2 : 1) && clientSize.Height <= 2160 + rounding
+            && Math.Abs(clientSize.Height - clientSize.Width * 9.0 / 16) <= rounding;
+    }
+
     internal void EnsureCompatible(ScanProfile profile, Size clientSize, bool isCloud = false)
     {
         // Validate the source profile as well as client aspect: a large bitmap
@@ -54,14 +66,7 @@ internal sealed class PpOcrV6CaptureGeometryContract
                 Math.Max(1, (int)Math.Round(normalized.Width * clientSize.Width)),
                 Math.Max(1, (int)Math.Round(normalized.Height * clientSize.Height)));
         }
-        // Cloud presets do not expose a resolution setting. Their render surface
-        // can differ slightly from 16:9 (live large window: 2130x1190). Admit at
-        // most 1% height deviation only for an identified cloud render window.
-        // The local contract keeps its established 1px bound.
-        var rounding = isCloud ? Math.Max(2, clientSize.Width * 9.0 / 16 * 0.01) : 1;
-        var clientSupported = clientSize.Width >= 1280 && clientSize.Width <= 3840
-            && clientSize.Height >= 720 - (isCloud ? 2 : 1) && clientSize.Height <= 2160 + rounding
-            && Math.Abs(clientSize.Height - clientSize.Width * 9.0 / 16) <= rounding;
+        var clientSupported = SupportsClient(clientSize, isCloud);
         if (profileMatches && clientSupported
             && panel.Left >= 0 && panel.Top >= 0
             && panel.Right <= clientSize.Width && panel.Bottom <= clientSize.Height

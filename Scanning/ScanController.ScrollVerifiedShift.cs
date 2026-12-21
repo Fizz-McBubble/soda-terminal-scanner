@@ -59,10 +59,10 @@ public sealed partial class ScanController
         if (expected.HasValue)
         {
             // Reject a previous click still visible in a delayed GDI/cloud frame.
-            for (var sample = 1; sample <= 4; sample++)
+            for (var sample = 1; sample <= (window.IsCloud ? 12 : 6); sample++)
             {
                 var prior = beforeViewport;
-                await Task.Delay(pollMilliseconds, token);
+                await Task.Delay(window.IsCloud ? Math.Max(40, pollMilliseconds) : pollMilliseconds, token);
                 beforeViewport = ReadViewport(true);
                 if (ScrollCell.BaselineReady(expected, prior.Selection, beforeViewport.Selection,
                     SignatureDistance(prior.Grid, beforeViewport.Grid)))
@@ -70,10 +70,26 @@ public sealed partial class ScanController
                     baseline = expected;
                     break;
                 }
-                if (sample >= 2 && prior.Selection is null && beforeViewport.Selection is null) break;
+                if (sample >= (window.IsCloud ? 6 : 3) && prior.Selection is null && beforeViewport.Selection is null &&
+                    beforeViewport.Verdict != SelectionAnchorVerdict.Multiple) break;
             }
             // Never retransmit on the basis of a stale selected cell.
-            if (!baseline.HasValue && beforeViewport.Selection.HasValue) maxTicks = 1;
+            if (!baseline.HasValue)
+            {
+                maxTicks = 1;
+                if (beforeViewport.Selection is { } actual && actual != expected ||
+                    beforeViewport.Verdict == SelectionAnchorVerdict.Multiple)
+                {
+                    return ScrollRowsResult.Fail("stale selection before scroll", false, diagnosticDetails:
+                        new Dictionary<string, object?>
+                        {
+                            ["phase"] = "row_scroll", ["reason"] = "insufficient_stable_confirmation",
+                            ["visibleTopLogicalRow"] = visibleTopLogicalRow, ["baselineConfirmed"] = false,
+                            ["clientKind"] = window.IsCloud ? "cloud" : "local",
+                            ["releaseCause"] = beforeViewport.Selection.HasValue ? "outline_displaced" : "outline_multiple"
+                        });
+                }
+            }
             scanLog.WriteEvent("ROW_SELECTION_BASELINE", $"expected={expected}, confirmed={baseline.HasValue}");
         }
         var beforeGrid = beforeViewport.Grid;
@@ -89,7 +105,7 @@ public sealed partial class ScanController
         var wheelWaitMilliseconds = 0.0;
         var signatureMilliseconds = 0.0;
         var settleStartedTicks = new HashSet<int>();
-        scanLog.WriteEvent(startEvent, $"direction={direction}, fromTop={visibleTopLogicalRow}, toTop={targetTop}, maxVisibleTop={maxVisibleTop}, delta={delta}, inputMode=standard_detent_hold, detentsPerTick={VerifiedScrollDetentBurstCount}, detentIntervalMs={VerifiedScrollDetentBurstIntervalMs}, hoverSettleMs={VerifiedScrollHoverSettleMilliseconds}, releaseSamples={VerifiedScrollReleaseSamples}, configuredScrollWheelDelta={profile.ScrollWheelDelta}, configuredScrollTickDelta={profile.ScrollTickDelta}, maxTicks={maxTicks}, samplesPerTick={RowScrollCoordinator.MaximumSamplesPerTick}, scrollTickDelayMs={effectiveScrollTickDelayMs}, wheelPoint={wheelPoint}, neutralPoint={neutralPoint}");
+        scanLog.WriteEvent(startEvent, $"direction={direction}, fromTop={visibleTopLogicalRow}, toTop={targetTop}, maxVisibleTop={maxVisibleTop}, delta={delta}, inputMode=standard_detent_hold, detentsPerTick={VerifiedScrollDetentBurstCount}, detentIntervalMs={VerifiedScrollDetentBurstIntervalMs}, hoverSettleMs={VerifiedScrollHoverSettleMilliseconds}, releaseSamples={(baseline.HasValue || window.IsCloud ? ScrollCell.ReleaseLimit : 6)}, configuredScrollWheelDelta={profile.ScrollWheelDelta}, configuredScrollTickDelta={profile.ScrollTickDelta}, maxTicks={maxTicks}, samplesPerTick={RowScrollCoordinator.MaximumSamplesPerTick}, scrollTickDelayMs={effectiveScrollTickDelayMs}, wheelPoint={wheelPoint}, neutralPoint={neutralPoint}");
 
         var hover = new RowHoverRelease();
         var result = await RowScrollCoordinator.RunAsync(
@@ -219,31 +235,36 @@ public sealed partial class ScanController
         var settleTimeoutProvisional = RowScrollReleasePolicy.TryCreateSettleTimeoutProvisional(
             result,
             out var provisionalEvidence);
-        var provisionalAccepted = result.Accepted || settleTimeoutProvisional;
+        // A unique one-row shift is enough to observe the release, never to commit a row.
+        var anchorMoved = baseline is { } origin && latestViewport.Selection is { } selection &&
+            origin.Column == selection.Column && origin.Row == selection.Row + 1;
+        var pendingThumb = baseline.HasValue && result.Observation.ScrollbarPixelDelta is > 0 &&
+            result.Outcome == RowScrollCoordinatorOutcome.AmbiguousStop;
+        var provisionalAccepted = result.Accepted || settleTimeoutProvisional || anchorMoved || pendingThumb;
         if (settleTimeoutProvisional)
         {
             scanLog.WriteEvent("ROW_SCROLL_SETTLE_RELEASE_VERIFY", $"direction={direction}, fromTop={visibleTopLogicalRow}, requestedToTop={targetTop}, tick={result.Tick}/{maxTicks}, sample={result.Sample}, provisionalDecision={provisionalEvidence.Decision}, bestRows={provisionalEvidence.BestRows}, bestScore={provisionalEvidence.BestScore}, secondScore={provisionalEvidence.SecondScore}, margin={provisionalEvidence.Margin}, movedDistance={provisionalEvidence.MovedDistance}, frameDistance={result.Observation.FrameDistance}, reason={provisionalEvidence.Reason}");
         }
 
         var finalObservation = result.Observation;
-        var releaseConfirmed = false;
+        var release = new RowReleaseProof(baseline, window.IsCloud, scrollbarPixelsPerRow);
         window.MoveCursor(neutralPoint);
+        var releaseWatch = Stopwatch.StartNew();
         if (provisionalAccepted)
         {
-            RowAdvanceDecision? releaseDecision = null;
-            var releaseStableFrames = 0;
-            var previousReleaseGrid = latestViewport.Grid;
-            RowScrollObservation? previousRelease = null;
-            for (var releaseSample = 1; releaseSample <= VerifiedScrollReleaseSamples; releaseSample++)
+            var previousViewport = latestViewport;
+            for (var releaseSample = 1; releaseSample <= release.Limit; releaseSample++)
             {
-                await Task.Delay(pollMilliseconds, token);
+                await Task.Delay(release.Delay(pollMilliseconds, releaseSample), token);
                 var signatureWatch = Stopwatch.StartNew();
                 var releasedViewport = ReadViewport(baseline.HasValue);
                 signatureWatch.Stop();
                 signatureMilliseconds += signatureWatch.Elapsed.TotalMilliseconds;
                 var movedDistance = SignatureDistance(beforeGrid, releasedViewport.Grid);
-                var frameDistance = SignatureDistance(previousReleaseGrid, releasedViewport.Grid);
-                previousReleaseGrid = releasedViewport.Grid;
+                var frameDistance = SignatureDistance(previousViewport.Grid, releasedViewport.Grid);
+                var bandDistance = baseline.HasValue
+                    ? VerifyOneRowDown(previousViewport.Bands!, releasedViewport.Bands!).NoMoveScore : frameDistance;
+                previousViewport = releasedViewport;
                 latestViewport = releasedViewport;
                 var verification = upward
                     ? VerifyOneRowUp(beforeRows, releasedViewport.Rows)
@@ -259,46 +280,28 @@ public sealed partial class ScanController
                 var releaseEvidence = releaseScrollbarDelta is int releasePixelDelta
                     ? RowAdvanceEvaluator.ReconcileScrollbarPosition(releaseStructuralEvidence, releasePixelDelta, scrollbarPixelsPerRow)
                     : releaseStructuralEvidence;
-                releaseEvidence = ScrollCell.Reconcile(baseline, releasedViewport.Selection,
-                    releaseStructuralEvidence, releaseEvidence, releaseScrollbarDelta, scrollbarPixelsPerRow);
+                var legacy = releaseEvidence;
+                if (baseline.HasValue && releasedViewport.Selection is null && releaseScrollbarDelta is int pixels)
+                {
+                    var separate = VerifyOneRowDown(beforeViewport.Rows, releasedViewport.Rows);
+                    var raw = RowAdvanceEvaluator.Evaluate(separate.NoMoveScore, separate.OneRowScore,
+                        separate.TwoRowScore, movedDistance);
+                    legacy = RowAdvanceEvaluator.ReconcileScrollbarPosition(raw, pixels, scrollbarPixelsPerRow);
+                    if (raw.Strong && raw.Decision is RowAdvanceDecision.NoMove or RowAdvanceDecision.TwoRows)
+                        legacy = raw;
+                }
+                releaseEvidence = release.Observe(releaseStructuralEvidence, releaseEvidence, legacy,
+                    releasedViewport.Selection, releasedViewport.Verdict, releaseScrollbarDelta, frameDistance, bandDistance);
                 finalObservation = new RowScrollObservation(releaseEvidence, frameDistance, releaseScrollbarDelta);
-
-                // As in settle, two strong samples of the same displacement can
-                // corroborate animated frames. Still require two accepted frames.
-                var stable = baseline.HasValue ? finalObservation.Stable
-                    : RowScrollCoordinator.IsAcceptanceStable(finalObservation, previousRelease);
-                previousRelease = finalObservation;
-                if (stable
-                    && releaseEvidence.Decision is RowAdvanceDecision.OneRow or RowAdvanceDecision.TwoRows)
-                {
-                    if (releaseDecision == releaseEvidence.Decision)
-                    {
-                        releaseStableFrames++;
-                    }
-                    else
-                    {
-                        releaseDecision = releaseEvidence.Decision;
-                        releaseStableFrames = 1;
-                    }
-                }
-                else
-                {
-                    releaseDecision = null;
-                    releaseStableFrames = 0;
-                }
-
-                scanLog.WriteEvent("ROW_SCROLL_RELEASE_EVIDENCE", $"direction={direction}, fromTop={visibleTopLogicalRow}, requestedToTop={targetTop}, sample={releaseSample}/{VerifiedScrollReleaseSamples}, provisionalDecision={provisionalEvidence.Decision}, decision={releaseEvidence.Decision}, bestRows={releaseEvidence.BestRows}, bestScore={releaseEvidence.BestScore}, secondScore={releaseEvidence.SecondScore}, margin={releaseEvidence.Margin}, movedDistance={releaseEvidence.MovedDistance}, frameDistance={frameDistance}, stable={finalObservation.Stable}, stableMatches={releaseStableFrames}/{VerifiedScrollReleaseStableFrames}, scrollbarFound={releaseScrollbar.Found}, scrollbarCenter={releaseScrollbar.CenterY}, directionalScrollbarDelta={releaseScrollbarDelta}, scrollbarPixelsPerRow={scrollbarPixelsPerRow:F3}, scores=0:{releaseEvidence.NoMoveScore}|1:{releaseEvidence.OneRowScore}|2:{releaseEvidence.TwoRowScore}, reason={releaseEvidence.Reason}");
-                if (releaseStableFrames >= VerifiedScrollReleaseStableFrames)
-                {
-                    releaseConfirmed = true;
-                    break;
-                }
+                scanLog.WriteEvent("ROW_SCROLL_RELEASE_EVIDENCE", $"direction={direction}, sample={releaseSample}/{release.Limit}, decision={releaseEvidence.Decision}, frameDistance={frameDistance}, bandDistance={bandDistance}, thumb={releaseScrollbarDelta}, verdict={releasedViewport.Verdict}, row={releasedViewport.Selection?.Row}, status={release.Cause}, fallback={release.Fallback}");
+                if (release.Confirmed) break;
             }
         }
-
+        releaseWatch.Stop();
+        var releaseConfirmed = release.Confirmed;
         totalWatch.Stop();
 
-        var evidence = result.Outcome == RowScrollCoordinatorOutcome.NoMovementStop
+        var evidence = !provisionalAccepted && result.Outcome == RowScrollCoordinatorOutcome.NoMovementStop
             ? result.Evidence with { Reason = "scroll_no_movement_after_max_ticks" }
             : finalObservation.Evidence;
         if (provisionalAccepted && !releaseConfirmed)
@@ -338,6 +341,10 @@ public sealed partial class ScanController
             beforeScrollbar,
             observedScrollbar,
             window.ClientScreenRect.Top);
+        release.AddDetails(details, releaseWatch.ElapsedMilliseconds);
+        details["clientKind"] = window.IsCloud ? "cloud" : "local";
+        details["visibleTopLogicalRow"] = visibleTopLogicalRow;
+        details["baselineConfirmed"] = baseline.HasValue;
         scanLog.WriteEvent("ROW_SCROLL_TIMING", $"direction={direction}, phase={observationPhase}, fromTop={visibleTopLogicalRow}, toTop={targetTop}, tick={result.Tick}/{maxTicks}, scroll_tick_wait_ms={wheelWaitMilliseconds:F1}, list_stable_ms={Math.Max(0, totalWatch.Elapsed.TotalMilliseconds - wheelWaitMilliseconds - signatureMilliseconds):F1}, row_signature_ms={signatureMilliseconds:F1}, settle_samples={result.SettleSamples}, settle_elapsed_ms={result.SettleElapsedMilliseconds:F1}, post_scroll_viewport_ms={totalWatch.Elapsed.TotalMilliseconds:F1}");
 
         if (!provisionalAccepted)
@@ -395,7 +402,7 @@ public sealed partial class ScanController
             rowsAdvanced,
             latestViewport.Rows,
             evidence,
-            details);
+            details) with { VerifiedThumb = observedScrollbar };
     }
 
     private static Rectangle[] BuildVisualRowSignatureRects(Rectangle listGridRect, int visibleRows)
@@ -442,15 +449,19 @@ public sealed partial class ScanController
     private static ViewportSignatures CaptureViewportSignatures(
         GameWindow window, ScanProfile profile, Rectangle listGridRect, int rowCount, SelectionAnchorGeometry? grid)
     {
-        using var image = window.CaptureFrame(listGridRect);
-        var rows = DriveDiscSelectionGeometry.ReadRows(image, listGridRect, window.ClientScreenRect, profile, rowCount);
-        return new ViewportSignatures(
-            CreateSignature(image, new Rectangle(System.Drawing.Point.Empty, image.Size)),
-            rows, grid is { } geometry ? ScrollCell.Detect(image, geometry) : null,
-            grid is { } selected ? ScrollCell.ReadBands(image, selected) : null);
+        var client = window.ClientScreenRect;
+        var bounds = grid.HasValue ? ScrollCell.CaptureBounds(listGridRect, client) : listGridRect;
+        using var image = window.CaptureFrame(bounds);
+        var rows = DriveDiscSelectionGeometry.ReadRows(image, bounds, client, profile, rowCount);
+        var offset = listGridRect.Left - bounds.Left;
+        var signature = CreateSignature(image, new Rectangle(offset, 0, listGridRect.Width, listGridRect.Height));
+        if (!grid.HasValue) return new(signature, rows, null, null, SelectionAnchorVerdict.None);
+        var geometry = SelectionAnchorGeometry.FromProfile(profile, client, bounds);
+        var cell = ScrollCell.Detect(image, geometry, out var verdict);
+        return new(signature, rows, cell, ScrollCell.ReadBands(image, geometry, offset, listGridRect.Width), verdict);
     }
 
     private readonly record struct ViewportSignatures(ImageSignature Grid, RowVisualSignature[] Rows,
-        ScrollCell? Selection, RowVisualSignature[]? Bands);
+        ScrollCell? Selection, RowVisualSignature[]? Bands, SelectionAnchorVerdict Verdict);
 
 }

@@ -7,8 +7,7 @@ namespace ZZZScannerNext.Scanning;
 internal readonly record struct DiscMarkGeometry(Rectangle Client)
 {
     internal static bool Supports(Size size, bool cloud) =>
-        !cloud && size.Width is >= 1280 and <= 3840 &&
-        Math.Abs(size.Height - size.Width * 9d / 16) <= 1;
+        PpOcrV6CaptureGeometryContract.SupportsClient(size, cloud);
 
     internal Point PointAt(int x, int y) => new(
         Client.Left + (int)Math.Round(x * Client.Width / 1920d),

@@ -62,6 +62,20 @@ internal static partial class Program
             _jobs.Publish(job, () =>
             {
                 _snapshot["discMarks"] = plan.Receipt(!finished && phase == "done" ? "applying" : phase, locked, discarded, visited);
+                if (phase == "changed" && receipt.TryGetProperty("issue", out var issue) &&
+                    issue.ValueKind == JsonValueKind.String && issue.GetString() is
+                    "outline_missing" or
+                    "outline_multiple" or
+                    "outline_displaced" or
+                    "position_conflict" or
+                    "grid_moving" or
+                    "position_unclear" or
+                    "incomplete" or
+                    "row_uncertain" or
+                    "identity_uncertain" or
+                    "readback_uncertain" or
+                    "panel_changed")
+                    _snapshot["discMarks"]!["issue"] = issue.GetString();
                 if (!finished) return;
                 _markRoot = null;
                 _snapshot["state"] = _resultPath is null ? "ready" : "completed";

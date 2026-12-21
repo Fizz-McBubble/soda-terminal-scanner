@@ -214,7 +214,7 @@ internal static class ScanDiagnosticDetails
         };
     }
 
-    public static IReadOnlyDictionary<string, object?> RowScroll(
+    public static Dictionary<string, object?> RowScroll(
         string direction,
         int tick,
         int maximumTicks,

@@ -1,6 +1,6 @@
 # ZZZ Scanner Next
 
-本地游戏和 Windows 云绝都由电脑上的内置 PP-OCRv6 识别，云绝会多等迟到的画面。补标限 Windows 本地客户端，需 16:9 游戏画面（1280 × 720 至 3840 × 2160）和 9 列 4 行仓库，需配合新版网页。身份不明时停止，不执行拆解。
+本地游戏和 Windows 云绝都由电脑上的内置 PP-OCRv6 识别，云绝会多等迟到的画面。补标支持 Windows 本地客户端和可识别的 Windows 云绝窗口，需 16:9 游戏画面（1280 × 720 至 3840 × 2160）和 9 列 4 行仓库，需配合新版网页。身份不明时停止，不执行拆解。
 
 扫描前会检查仓库是否已回到顶部。扫完前三行后，扫描器会用选中框和实际行距确认翻行，无法确认时停止，避免重复记录。
 
@@ -17,7 +17,7 @@ Soda 当前生产入口。Soda 使用本机 Helper 直接启动扫描器，识�
 
 首次安装可选盘，升级沿用原目录。驱动盘补标需在网页另行确认，请保持导入时的仓库顺序。仅为匹配的无标记盘补锁定或弃置，保留已有标记，不拆解。
 
-请从 [发行页](https://github.com/Fizz-McBubble/soda-terminal-scanner/releases/latest) 下载 Soda-Scanner-Setup.exe。1.4.3 包含 Helper 2.4.9、扫描核心 r52 和 RC8.40。安装器和诊断支持中英文。游戏文字请切换为简体中文或英文。国际服英文整仓和自动翻页待实机验证。下方为上游文档。
+请从 [发行页](https://github.com/Fizz-McBubble/soda-terminal-scanner/releases/latest) 下载 Soda-Scanner-Setup.exe。1.4.4 包含 Helper 2.5.0、扫描核心 r53 和 RC8.41。安装器和诊断支持中英文。游戏文字请切换为简体中文或英文。国际服英文整仓和自动翻页待实机验证。下方为上游文档。
 
 [English](README.md) | 简体中文
 

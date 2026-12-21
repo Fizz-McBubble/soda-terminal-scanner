@@ -7,6 +7,9 @@ namespace ZZZScannerNext.Scanning;
 internal readonly record struct ScrollCell(int Row, int Column)
 {
     private static readonly SelectionAnchorPolicy Policy = new();
+    internal static int ReleaseLimit => Policy.ReleaseMaxSamples;
+    internal static Rectangle CaptureBounds(Rectangle rect, Rectangle client) =>
+        Rectangle.Intersect(Rectangle.Inflate(rect, (int)Math.Ceiling(Policy.CaptureInflatePixels * client.Width / 1920d), 0), client);
 
     internal static ScrollCell? LastClick(SelectionAnchorGeometry grid, Point? click, Rectangle bounds)
     {
@@ -26,20 +29,26 @@ internal readonly record struct ScrollCell(int Row, int Column)
 
     internal static ScrollCell? Detect(CapturedFrame image, SelectionAnchorGeometry grid)
     {
+        return Detect(image, grid, out _);
+    }
+
+    internal static ScrollCell? Detect(CapturedFrame image, SelectionAnchorGeometry grid, out SelectionAnchorVerdict verdict)
+    {
         var found = SelectionAnchorDetector.FindUnique(image, grid, Policy);
+        verdict = found.Verdict;
         return found is { Unique: true, Row: int row, Column: int col } ? new(row, col) : null;
     }
 
     // Anchor-specific measurement from scanner-1.0.52. Keep the original
     // signatures for overlap checks and unanchored scroll transactions.
-    internal static RowVisualSignature[] ReadBands(CapturedFrame frame, SelectionAnchorGeometry geometry)
+    internal static RowVisualSignature[] ReadBands(CapturedFrame frame, SelectionAnchorGeometry geometry, int x = 0, int width = 0)
     {
         int inset = (int)Math.Round(8 * geometry.ScaleX);
         var rows = new RowVisualSignature[geometry.Rows];
         for (var i = 0; i < rows.Length; i++)
             rows[i] = RowVisualSignatureExtractor.CreateAveraged(frame, new Rectangle(
-                inset, geometry.Center(i + 1, 1).Y - (int)Math.Round(40 * geometry.ScaleY),
-                frame.Width - 2 * inset, Math.Max(1, (int)Math.Round(80 * geometry.ScaleY))));
+                x + inset, geometry.Center(i + 1, 1).Y - (int)Math.Round(40 * geometry.ScaleY),
+                (width == 0 ? frame.Width : width) - 2 * inset, Math.Max(1, (int)Math.Round(80 * geometry.ScaleY))));
         return rows;
     }
 

@@ -368,7 +368,7 @@ public sealed partial class ScanController
         bool Retryable = true,
         RowVisualSignature[]? AfterRows = null,
         RowAdvanceEvidence Evidence = default,
-        IReadOnlyDictionary<string, object?>? DiagnosticDetails = null)
+        IReadOnlyDictionary<string, object?>? DiagnosticDetails = null, ScrollbarThumbProbe VerifiedThumb = default)
     {
         public static ScrollRowsResult Ok(
             string message,
