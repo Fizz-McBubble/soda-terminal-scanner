@@ -43,6 +43,8 @@
     <EmbeddedResource Include="runtime-files-1.4.1.json" />
     <EmbeddedResource Include="runtime-files-1.4.2.json" />
     <EmbeddedResource Include="runtime-files-1.4.4.json" />
+    <EmbeddedResource Include="runtime-files-1.4.6.json" />
+    <EmbeddedResource Include="runtime-files-1.4.5.json" />
     <EmbeddedResource Include="runtime-files-1.4.3.json" />
     <EmbeddedResource Include="historical-stubs.json" />
     <EmbeddedResource Include="vc-runtime-input.json" />

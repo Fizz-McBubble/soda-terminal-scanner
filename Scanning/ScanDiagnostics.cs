@@ -7,6 +7,7 @@ public interface IScanDiagnosticException
 
 public sealed class ScanSessionDiagnostics
 {
+    public string? ClientKind { get; init; }
     public int ClientWidth { get; init; }
     public int ClientHeight { get; init; }
     public int Dpi { get; init; }
@@ -33,6 +34,7 @@ internal static class ScanDiagnosticDetails
     {
         return new Dictionary<string, object?>
         {
+            ["clientKind"] = diagnostics.ClientKind,
             ["preflightState"] = diagnostics.PreflightState,
             ["visualTransformClass"] = diagnostics.VisualTransformClass,
             ["anchorScore"] = diagnostics.AnchorScore,

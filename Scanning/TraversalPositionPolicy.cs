@@ -19,6 +19,24 @@ internal static class TraversalPositionPolicy
         return "unexpected_scroll_during_row";
     }
 
+    // A rebound can resume only after two independent observations at the
+    // original position. A second displaced frame or lost context stops now.
+    internal static (string? Failure, int Samples) RecheckDisplacement(
+        ScanController.ScrollbarThumbProbe expected, ScanController.ScrollbarThumbProbe suspect,
+        Func<ScanController.ScrollbarThumbProbe> capture, CancellationToken token, int delayMs)
+    {
+        var reason = Failure(expected, suspect);
+        if (reason != "unexpected_scroll_during_row") return (reason, 0);
+        for (var i = 1; i <= 2; i++)
+        {
+            if (token.WaitHandle.WaitOne(delayMs)) token.ThrowIfCancellationRequested();
+            var actual = capture();
+            token.ThrowIfCancellationRequested();
+            if (Failure(expected, actual) is not null) return (reason, i);
+        }
+        return (null, 2);
+    }
+
     // A missing probe is not evidence of movement. Observe without sending
     // input, but never adopt a different position as the new baseline.
     internal static (string? Failure, ScanController.ScrollbarThumbProbe Actual, int Samples)

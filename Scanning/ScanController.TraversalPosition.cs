@@ -48,11 +48,25 @@ public sealed partial class ScanController
             token.ThrowIfCancellationRequested();
             var failure = TraversalPositionPolicy.Failure(_expected, actual);
             if (failure is null) return;
-            if (!actual.Found)
+            var samples = 0;
+            if (actual.Found)
+            {
+                // One inconsistent frame is a reason to freeze input, never a new origin.
+                var proof = TraversalPositionPolicy.RecheckDisplacement(_expected, actual,
+                    CaptureRecoveryPosition, token, window.IsCloud ? 75 : 35);
+                samples = proof.Samples;
+                if (proof.Failure is null)
+                {
+                    log.WriteEvent("TRAVERSAL_REBOUND_RECOVERED", $"visibleTopLogicalRow={_visibleTop}, samples={samples}");
+                    return;
+                }
+            }
+            else
             {
                 log.WriteEvent("TRAVERSAL_POSITION_WAIT", $"visibleTopLogicalRow={_visibleTop}, expectedThumb={_expected.StartY}-{_expected.EndY}, timeoutMs={TraversalPositionPolicy.MissingPositionTimeoutMilliseconds}, reason=scrollbar_position_missing");
                 var confirmation = TraversalPositionPolicy.ConfirmAfterMissing(_expected,
                     CaptureRecoveryPosition, token);
+                samples = confirmation.Samples;
                 actual = confirmation.Actual;
                 failure = confirmation.Failure;
                 if (failure is null)
@@ -68,6 +82,7 @@ public sealed partial class ScanController
                 new Dictionary<string, object?>
                 {
                     ["phase"] = "traversal_position", ["reason"] = failure,
+                    ["clientKind"] = window.IsCloud ? "cloud" : "local", ["probeSamples"] = samples,
                     ["visibleTopLogicalRow"] = _visibleTop, ["positionFound"] = actual.Found,
                     ["expectedThumbStart"] = _expected.StartY - window.ClientScreenRect.Top,
                     ["expectedThumbEnd"] = _expected.EndY - window.ClientScreenRect.Top,
@@ -92,8 +107,9 @@ public sealed partial class ScanController
                 : 0;
             var minimumScore = Math.Clamp((profile.VisualProbes?.WarehousePreflight ?? new WarehousePreflightPolicy()).MonitorMinimumScore, 1, 100);
             var contextCurrent = window.IsCaptureContextCurrent();
-            var thumb = ExtractScrollbarThumbProbe(frame, bounds, ScrollbarProbeBounds(window, profile, true),
-                profile.Color("scrollBar"), Math.Max(0, profile.ColorTolerance));
+            var track = ScrollbarProbeBounds(window, profile, true);
+            var thumb = LocateScrollbarThumb(frame, bounds, track, profile.Color("scrollBar"),
+                Math.Max(0, profile.ColorTolerance), null, ThumbSearchArea(track, bounds));
             log.WriteEvent("TRAVERSAL_POSITION_CAPTURE", $"elapsedMs={watch.Elapsed.TotalMilliseconds:F1}, backend={frame.BackendName}, contextCurrent={contextCurrent}, healthPassed={health.Passed}, headerScore={headerScore}, requiredScore={minimumScore}, found={thumb.Found}, thumb={thumb.StartY}-{thumb.EndY}");
             // A detected displacement is never hidden by a failed context check.
             if (thumb.Found && TraversalPositionPolicy.Failure(_expected, thumb) is not null) return thumb;

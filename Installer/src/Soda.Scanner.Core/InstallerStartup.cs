@@ -12,6 +12,8 @@ public static class InstallerStartup
         var pointer = PointerStore.ReadValidated(Path.Combine(root, "active.json"), root);
         if (pointer?.Version == ScannerConstants.LockedRuntimeVersion) return ScannerConstants.DisplayVersion;
         if (pointer?.Version == LegacyRuntimeCatalog.Published144Version) return "1.4.4";
+        if (pointer?.Version == LegacyRuntimeCatalog.Published146Version) return "1.4.6";
+        if (pointer?.Version == LegacyRuntimeCatalog.Published145Version) return "1.4.5";
         if (pointer?.Version == LegacyRuntimeCatalog.Published143Version) return "1.4.3";
         if (pointer?.Version == LegacyRuntimeCatalog.Candidate142Version) return "1.4.2";
         if (pointer?.Version == LegacyRuntimeCatalog.Published141Version) return "1.4.1";

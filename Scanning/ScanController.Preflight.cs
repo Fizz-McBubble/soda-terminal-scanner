@@ -177,7 +177,11 @@ public sealed partial class ScanController
                 {
                     throw InventoryCountOcrFailure(
                         "已确认驱动盘仓库，但仓库数量未能在独立画面中形成一致结果；本次没有继续点击或滚动。",
-                        ScanDiagnosticDetails.Preflight(
+                        ScanDiagnosticDetails.Merge(new Dictionary<string, object?>
+                        {
+                            ["clientKind"] = window.IsCloud ? "cloud" : "local",
+                            ["probeSamples"] = consensus.Attempts
+                        }, ScanDiagnosticDetails.Preflight(
                             "inventory_count_ocr_failed",
                             "unknown",
                             anchorScore: 0,
@@ -199,7 +203,7 @@ public sealed partial class ScanController
                             window.ActiveCaptureMode,
                             visualProfileId,
                             observedHealth,
-                            observedHeader));
+                            observedHeader)));
                 }
 
                 var monitorPlan = CreateWarehouseMonitorPlan(window, profile);
@@ -351,6 +355,7 @@ public sealed partial class ScanController
             }
         }
 
+        var recoveryClock = Stopwatch.StartNew();
         var result = await ScrollTopResetCoordinator.RunAsync(
             maximumWheelTicks,
             resetDelay,
@@ -389,7 +394,7 @@ public sealed partial class ScanController
                     lastResetThumb.StartY,
                     lastResetThumb.EndY),
             resetBeforeProbe: true,
-            hasObservedThumb: () => resetThumbHeight > 0,
+            observedThumbStart: () => IsValidResetThumb(lastResetThumb) ? lastResetThumb.StartY : null,
             fallbackReset: () =>
             {
                 token.ThrowIfCancellationRequested();
@@ -402,6 +407,40 @@ public sealed partial class ScanController
                 window.LeftClick(scrollTop, durationMs: 30);
                 window.MoveCursor(wheelPoint);
             });
+        // The track click can leave the thumb hidden by hover, or still
+        // animating when the coordinator finishes. Park outside the list and
+        // verify the originally requested edge without issuing more input.
+        if (!result.Confirmed && result.Phase != "deadline" && window.IsCaptureContextCurrent())
+        {
+            var list = window.ToScreenRectangle(profile.Rectangle("listGridRect"));
+            var grid = SelectionAnchorGeometry.FromProfile(profile, window.ClientScreenRect, list);
+            window.MoveCursor(ListNeutralPoint(window, profile, list));
+            ViewportSignatures? previous = null;
+            ScrollbarThumbProbe previousThumb = default;
+            var samples = 0;
+            for (; samples < ScrollCell.ReleaseLimit && recoveryClock.ElapsedMilliseconds < ScrollTopResetCoordinator.MaximumResetMilliseconds; )
+            {
+                await Task.Delay(window.IsCloud ? 80 : 40, token);
+                if (!window.IsCaptureContextCurrent()) break;
+                var view = CaptureViewportSignatures(window, profile, list, profile.VisibleRows, grid);
+                lastResetThumb = CaptureScrollbarThumbProbe(window, profile, maximumCandidateHeight: maximumThumbHeight);
+                samples++;
+                if (previous is { } prior && IsValidResetThumb(lastResetThumb)
+                    && ScrollbarTopResetPlanner.ConfirmSettledEdge(scrollTop.Y, previousThumb, lastResetThumb,
+                        prior.Selection, view.Selection, prior.Bands, view.Bands, resetThumbHeight, resetClientHeight)
+                    && window.IsCaptureContextCurrent()
+                    && recoveryClock.ElapsedMilliseconds < ScrollTopResetCoordinator.MaximumResetMilliseconds)
+                {
+                    token.ThrowIfCancellationRequested();
+                    scanLog.WriteEvent("RESET_TOP_CONFIRMED", $"reason=settled_grid_and_track, samples={samples}");
+                    return;
+                }
+                previousThumb = lastResetThumb;
+                previous = view;
+            }
+            result = result with { ProbeSamples = result.ProbeSamples + samples,
+                ElapsedMilliseconds = recoveryClock.ElapsedMilliseconds };
+        }
         if (!result.Confirmed)
         {
             throw NavigationFailure(
@@ -409,6 +448,8 @@ public sealed partial class ScanController
                 new Dictionary<string, object?>
                 {
                     ["phase"] = "reset_to_top",
+                    ["clientKind"] = window.IsCloud ? "cloud" : "local",
+                    ["expectedThumbStart"] = scrollTop.Y - window.ClientScreenRect.Top,
                     ["reason"] = "scroll_top_position_unconfirmed",
                     ["acceptGateReason"] = "scroll_top_position_unconfirmed",
                     ["wheelTicks"] = result.WheelTicks,

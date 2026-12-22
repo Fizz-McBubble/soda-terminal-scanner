@@ -52,6 +52,10 @@ public sealed partial class ScanController
         }
     }
 
+    internal static Rectangle WiderInventoryCountRect(Rectangle header, Rectangle client) =>
+        Rectangle.Intersect(client, new Rectangle(header.X, header.Y,
+            header.Width + (int)Math.Ceiling(96d * client.Width / 1920), header.Height));
+
     private static async Task<InventoryCountConsensusResult> ReadInventoryCountConsensusAsync(
         GameWindow window,
         ScanProfile profile,
@@ -70,13 +74,18 @@ public sealed partial class ScanController
         for (var attempt = 1; attempt <= maximumAttempts; attempt++)
         {
             token.ThrowIfCancellationRequested();
-            using var headerImage = window.Capture(headerRect);
-            var result = ReadWarehouseHeader(
-                headerImage,
-                new Rectangle(Point.Empty, headerImage.Size),
-                recognizer,
-                policy,
-                scanLog);
+            // A four-digit pair or English title can run past the profile crop.
+            // Both crops must refer to the same frame and yield at most one vote.
+            var wide = WiderInventoryCountRect(headerRect, window.ClientScreenRect);
+            using var headerImage = window.Capture(wide);
+            var result = ReadWarehouseHeader(headerImage, new Rectangle(Point.Empty, headerRect.Size),
+                recognizer, policy, scanLog);
+            if ((!result.InventoryCountDetected || !result.HeaderDetected) && wide.Width > headerRect.Width)
+            {
+                var extended = ReadWarehouseHeader(headerImage, new Rectangle(Point.Empty, wide.Size),
+                    recognizer, policy, scanLog);
+                result = WarehousePreflightEvaluator.ChooseHeaderResult(result, extended);
+            }
             if (result.HeaderDetected && result.InventoryCount is int current && result.InventoryCapacity is int capacity)
             {
                 var key = (current, capacity);

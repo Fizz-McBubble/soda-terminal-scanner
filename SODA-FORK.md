@@ -5,6 +5,10 @@
 - Commit: `ff90891140016d3f1b738d73cb6cd9b291e17cec`
 - License: MIT; see `LICENSE`.
 
+## Screen Scan 1.4.7
+
+Includes the 1.4.6 bounded return-to-top changes. Scanning and marking now confirm the inventory is at the top before targeting a row and wait for transient selection or scrollbar drift to settle. An ambiguous position still stops the operation. No new game permissions are required.
+
 ## Soda runtime integration
 
 | Component | Runtime implementation | Responsibility |

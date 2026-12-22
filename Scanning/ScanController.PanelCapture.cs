@@ -35,7 +35,8 @@ public sealed partial class ScanController
         bool allowSelectionOnlyFallback,
         bool selectionRoundTripReady,
         bool preselectedTargetEvidence = false,
-        int? timeoutOverrideMs = null)
+        int? timeoutOverrideMs = null,
+        ScrollCell? expectedTarget = null)
     {
         var timeout = TimeSpan.FromMilliseconds(Math.Clamp(timeoutOverrideMs ?? profile.LoadTimeoutMs, 1, profile.LoadTimeoutMs));
         var interval = TimeSpan.FromMilliseconds(PanelCaptureTimingPolicy.ResolvePollDelayMilliseconds(
@@ -71,6 +72,7 @@ public sealed partial class ScanController
             SelectionChanged = initialGate.SelectionChanged || preselectedTargetEvidence
         };
         var lastPreselectedSelectionPresent = false;
+        var targetProof = new TargetOutlineProof();
         ImageSignature[]? previousStableProbeSignatures = null;
         ImageSignature[]? previousTextCoreStableProbeSignatures = null;
         var stableProbeFrames = 0;
@@ -288,6 +290,24 @@ public sealed partial class ScanController
                 // acceptance followed by an unnecessary neighbor round trip.
                 var targetSelectionReady = PanelCaptureGate.HasStableSelection(
                     preselectedTargetEvidence, preselectedSelectionPresent, tracker.EvidenceGate.Stable);
+                // A pulsing card can keep changing its image signature even after
+                // the panel has settled. Only pay for the full grid on this slow path.
+                if (!targetSelectionReady && !preselectedTargetEvidence && expectedTarget is { } target
+                    && targetProof.CanProbe(elapsedMilliseconds, panelChangedFromBaseline, fullPanelReadable,
+                        textCoreStableProbeFrames, requiredStableFrames, tracker.EvidenceGate.Changed))
+                {
+                    var bounds = ScrollCell.CaptureBounds(window.ToScreenRectangle(profile.Rectangle("listGridRect")), window.ClientScreenRect);
+                    var grid = SelectionAnchorGeometry.FromProfile(profile, window.ClientScreenRect, bounds);
+                    using var gridFrame = window.CaptureFrame(bounds);
+                    targetSelectionReady = targetProof.Observe(frameCount, target,
+                        ScrollCell.LastClick(grid, window.LastSelectionClick, bounds), ScrollCell.Detect(gridFrame, grid));
+                    if (targetSelectionReady)
+                    {
+                        window.VerifyTraversalPosition();
+                        scanLog.WriteEvent("PANEL_OUTLINE_CONFIRMED", $"row={target.Row}, column={target.Column}, frame={frameCount}");
+                    }
+                }
+                var verifiedByOutline = !preselectedTargetEvidence && targetSelectionReady && !tracker.EvidenceGate.Stable;
                 var stableEnough = selectedStableFrames >= effectiveRequiredStableFrames
                     && targetSelectionReady;
                 var roiEnough = panelReadable;
@@ -404,12 +424,12 @@ public sealed partial class ScanController
 
                             return finalAcceptReason;
                         },
-                        () => TargetVerificationPolicy.ResolveAccepted(selectionRoundTripReady, tracker.EvidenceGate.Stable),
+                        () => TargetVerificationPolicy.ResolveAccepted(selectionRoundTripReady, tracker.EvidenceGate.Stable || verifiedByOutline),
                         quickAccept: false,
                         quickRejectReason,
                         roiCompleteFrames,
                         selectedStableFrames,
-                        tracker.EvidenceGate.StableFrames,
+                        verifiedByOutline ? PanelTargetEvidenceGate.RequiredStableFrames : tracker.EvidenceGate.StableFrames,
                         acceptGateReason).ObserveMark(window, selectionProbeRect);
                 }
 

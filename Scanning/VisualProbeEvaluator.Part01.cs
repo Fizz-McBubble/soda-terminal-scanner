@@ -37,7 +37,7 @@ internal static class ScrollTopResetCoordinator
         bool resetBeforeProbe = false,
         Func<long>? monotonicElapsedMilliseconds = null,
         Action? fallbackReset = null,
-        Func<bool>? hasObservedThumb = null)
+        Func<int?>? observedThumbStart = null)
     {
         ArgumentNullException.ThrowIfNull(captureTopPixel);
         ArgumentNullException.ThrowIfNull(wheelUp);
@@ -202,6 +202,10 @@ internal static class ScrollTopResetCoordinator
             return Result(true, initialPhase, 0);
         }
 
+        // A real thumb seen once does not imply later wheel input is working.
+        // Bound consecutive batches without upward progress, not the inventory size.
+        int? highest = observedThumbStart?.Invoke();
+        var stalled = 0;
         var batch = 0;
         while (wheelTicks < maximumWheelTicks && HasTime())
         {
@@ -257,9 +261,21 @@ internal static class ScrollTopResetCoordinator
                 TraceOutcome(ScrollTopResetTraceKind.Confirmed, "wheel", batch);
                 return Result(true, "wheel", batch);
             }
-            // With no usable thumb anywhere, another 988 wheel events give no
-            // position evidence. Try the existing fallback and keep its two-sample check.
-            if (batch >= 3 && hasObservedThumb?.Invoke() == false) break;
+            if (observedThumbStart is not null)
+            {
+                var current = observedThumbStart();
+                if (current.HasValue && (!highest.HasValue || current.Value < highest.Value))
+                {
+                    highest = current;
+                    stalled = 0;
+                }
+                else if (++stalled >= 3)
+                {
+                    // Go through the single track recovery and its normal two-frame
+                    // confirmation. A stationary thumb is never evidence of the top.
+                    break;
+                }
+            }
         }
 
         if (!HasTime()) return DeadlineResult(batch);
@@ -320,11 +336,22 @@ internal static class ScrollbarTopResetPlanner
         return Math.Min(Math.Max(0, trackHeight - 1), Math.Max(32, proportionalHeight + 4));
     }
 
+    // Same exact top as the normal path; a motionless lower row is not the top.
+    internal static bool ConfirmSettledEdge(int top, ScanController.ScrollbarThumbProbe before,
+        ScanController.ScrollbarThumbProbe after, ScrollCell? previous, ScrollCell? current,
+        RowVisualSignature[]? a, RowVisualSignature[]? b, int referenceHeight, int clientHeight)
+    {
+        if (!before.Found || !after.Found || before.StartY != top || after.StartY != top ||
+            Math.Abs(before.EndY - after.EndY) > 1 || after.EndY - top < 2 ||
+            (referenceHeight > 0 && !HasConsistentHeight(referenceHeight, top, after.EndY, clientHeight)) ||
+            previous != current || a is not { Length: > 0 } || b?.Length != a.Length) return false;
+        for (var i = 0; i < a.Length; i++)
+            if (RowVisualSignatureExtractor.Distance(a[i], b[i]) > RowScrollCoordinator.StableFrameTolerance) return false;
+        return true;
+    }
+
     public static int GetTopCenterY(
-        int trackEndpointAY,
-        int trackEndpointBY,
-        int thumbStartY,
-        int thumbEndY)
+        int trackEndpointAY, int trackEndpointBY, int thumbStartY, int thumbEndY)
     {
         var trackStart = Math.Min(trackEndpointAY, trackEndpointBY);
         var trackEnd = Math.Max(trackEndpointAY, trackEndpointBY);
@@ -334,10 +361,7 @@ internal static class ScrollbarTopResetPlanner
     }
 
     public static bool IsAtTop(
-        int trackEndpointAY,
-        int trackEndpointBY,
-        int thumbStartY,
-        int thumbEndY) =>
+        int trackEndpointAY, int trackEndpointBY, int thumbStartY, int thumbEndY) =>
         Math.Abs(
             Math.Min(thumbStartY, thumbEndY)
             - Math.Min(trackEndpointAY, trackEndpointBY)) <= TopEdgeTolerancePixels;
@@ -411,10 +435,7 @@ internal static class RowVisualSignatureExtractor
     }
 
     private static RowVisualSignature Create(
-        int width,
-        int height,
-        Func<int, int, Color> getPixel,
-        Rectangle rect)
+        int width, int height, Func<int, int, Color> getPixel, Rectangle rect)
     {
         if (width <= 0 || height <= 0)
         {
@@ -472,14 +493,9 @@ internal static class RowVisualSignatureExtractor
 
 internal readonly record struct RowAdvanceEvidence(
     RowAdvanceDecision Decision,
-    int BestRows,
-    int BestScore,
-    int SecondScore,
-    int Margin,
+    int BestRows, int BestScore, int SecondScore, int Margin,
     bool Strong,
-    int NoMoveScore,
-    int OneRowScore,
-    int TwoRowScore,
+    int NoMoveScore, int OneRowScore, int TwoRowScore,
     int MovedDistance,
     string Reason)
 {

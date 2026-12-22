@@ -33,22 +33,27 @@ public sealed partial class ScanController
         var bounds = ScrollbarProbeBounds(window, profile, includeThumbEnds);
         // Fractional scaling can shift the grey strip outside the five-pixel
         // probe. Capture once so the centre and its neighbours share a frame.
-        var area = Rectangle.Intersect(Rectangle.Inflate(bounds, 4, 0), window.ClientScreenRect);
+        var area = ThumbSearchArea(bounds, window.ClientScreenRect);
         using var image = window.CaptureFrame(area);
         return LocateScrollbarThumb(image, area, bounds, profile.Color("scrollBar"),
             Math.Max(0, profile.ColorTolerance), maximumCandidateHeight);
     }
 
+    // Use the same client-relative strip for reset, normal traversal and recovery.
+    internal static Rectangle ThumbSearchArea(Rectangle bounds, Rectangle client) =>
+        Rectangle.Intersect(Rectangle.Inflate(bounds, Math.Max(4, (int)Math.Ceiling(client.Width * 10d / 1920)), 0), client);
+
     internal static ScrollbarThumbProbe LocateScrollbarThumb(
         CapturedFrame image, Rectangle area, Rectangle bounds, Color expected, int tolerance,
-        int? maximumCandidateHeight)
+        int? maximumCandidateHeight, Rectangle? searchArea = null)
     {
         var centre = ExtractScrollbarThumbProbe(image, area, bounds, expected, tolerance, maximumCandidateHeight);
         if (centre.Found && centre.EndY - centre.StartY >= 2) return centre;
         // Do not relax the colour or the top edge. Recover only a unique,
         // connected, multi-column thumb within the same track.
+        var search = searchArea ?? area;
         var neighbour = ExtractBoundedScrollbarThumbProbe(
-            image, area, 0, 0, expected, tolerance, maximumCandidateHeight ?? bounds.Height - 1);
+            image, search, search.X - area.X, search.Y - area.Y, expected, tolerance, maximumCandidateHeight ?? bounds.Height - 1);
         return neighbour.Found && neighbour.EndY - neighbour.StartY >= 4 ? neighbour : default;
     }
 

@@ -54,7 +54,7 @@ public static class WarehousePreflightEvaluator
         @"^DriveDiscStorage(?=$|\[|:|[0-9])",
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     private static readonly Regex InventoryCountPattern = new(
-        @"(?<current>\d{1,4})\s*/\s*(?<capacity>\d{2,4})",
+        @"(?<![\d,./])(?<current>\d{1,4}|\d,\d{3})/(?<capacity>\d{2,4}|\d,\d{3})(?![\d,./])",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     public static CaptureHealthResult EvaluateCaptureHealth(Bitmap image)
@@ -154,9 +154,9 @@ public static class WarehousePreflightEvaluator
         int? inventoryCount = null;
         int? inventoryCapacity = null;
         var match = InventoryCountPattern.Match(normalized);
-        if (match.Success
-            && int.TryParse(match.Groups["current"].Value, out var current)
-            && int.TryParse(match.Groups["capacity"].Value, out var capacity)
+        if (match.Success && !match.NextMatch().Success
+            && int.TryParse(match.Groups["current"].Value.Replace(",", ""), out var current)
+            && int.TryParse(match.Groups["capacity"].Value.Replace(",", ""), out var capacity)
             && current >= 0
             && current <= capacity
             && capacity >= policy.MinimumInventoryCapacity

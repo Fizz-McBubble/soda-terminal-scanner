@@ -273,7 +273,7 @@ public sealed partial class ScanController
             try
             {
                 var allowSelectionEvidence = selectionRoundTripReady;
-                return await CaptureStablePanelAsync(window, profile, panelRect, rois, statOffset, statRowBackground, panelChangeProbeRect, activePreviousPanelSignatures, activeSelectionProbeRect, activeBeforeSelectionSignature, runtimeState, scanLog, token, postScrollFirstCell, sceneAdaptivePanelFloorEligible && attempt == 1, allowSelectionEvidence, selectionRoundTripReady, preselectedTargetEvidence);
+                return await CaptureStablePanelAsync(window, profile, panelRect, rois, statOffset, statRowBackground, panelChangeProbeRect, activePreviousPanelSignatures, activeSelectionProbeRect, activeBeforeSelectionSignature, runtimeState, scanLog, token, postScrollFirstCell, sceneAdaptivePanelFloorEligible && attempt == 1, allowSelectionEvidence, selectionRoundTripReady, preselectedTargetEvidence, expectedTarget: new ScrollCell(row, col));
             }
             catch (StalePanelException) when (attempt < maxAttempts && !selectionRoundTripReady)
             {

@@ -162,6 +162,7 @@ public sealed partial class ScanController
                 var transformClass = VisualProbeEvaluator.TransformClassName(preflight.Anchor.TransformClass);
                 sessionDiagnostics = new ScanSessionDiagnostics
                 {
+                    ClientKind = window.IsCloud ? "cloud" : "local",
                     ClientWidth = visualProfile.ClientWidth,
                     ClientHeight = visualProfile.ClientHeight,
                     Dpi = visualProfile.Dpi,
