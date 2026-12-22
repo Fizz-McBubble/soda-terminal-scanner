@@ -7,16 +7,20 @@ namespace ZZZScannerNext.Scanning;
 
 internal static class ScrollTopResetCoordinator
 {
-    public const int WheelBatchSize = 12;
-    public const int MaximumWheelTicks = 1024;
+    // Upward scrolling is clamped by the warehouse at the first row, so an
+    // extra notch can never skip or corrupt a target. Use a larger pulse and
+    // a generous hard upper bound, while keeping every confirmation gate.
+    public const int WheelBatchSize = 48;
+    public const int MaximumWheelTicks = 2048;
     public const int MaximumResetMilliseconds = 60_000;
     public const int InitialKickDelta = 120 * 16;
     public const int RecoveryNotchDelta = 120;
     public const int ProbeSampleCount = 3;
     public const int RequiredStableMatches = 2;
-    public const int ProbeSampleDelayMilliseconds = 40;
-    public const int BatchSettleDelayMilliseconds = 160;
+    public const int ProbeSampleDelayMilliseconds = 32;
+    public const int BatchSettleDelayMilliseconds = 120;
     public const int FallbackSettleDelayMilliseconds = 160;
+    public const int RecoveryWheelDelayMilliseconds = 15;
 
     public static bool IsTopColor(Color actual, Color expected, int tolerance) =>
         actual.IsCloseTo(expected, Math.Max(0, tolerance));
