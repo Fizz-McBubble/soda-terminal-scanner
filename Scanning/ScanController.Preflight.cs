@@ -281,11 +281,13 @@ public sealed partial class ScanController
         var scrollBottom = window.ToScreenPoint(profile.Point("scrollBarBottom"));
         var wheelPoint = window.ToScreenPoint(profile.Point("listWheelArea"));
         var expectedColor = profile.Color("scrollBar");
-        var maximumWheelTicks = Math.Min(
-            Math.Max(0, profile.ResetToTopWheelTicks),
-            ScrollTopResetCoordinator.MaximumWheelTicks);
+        // Upward input is idempotent at row one. Do not let a tighter legacy
+        // profile ceiling stop a larger local library before it reaches top.
+        var maximumWheelTicks = ScrollTopResetCoordinator.MaximumWheelTicks;
         window.MoveCursor(wheelPoint);
-        var resetDelay = Math.Clamp(profile.ResetToTopWheelDelayMs, 20, 80);
+        var resetDelay = Math.Clamp(
+            Math.Min(profile.ResetToTopWheelDelayMs, ScrollTopResetCoordinator.RecoveryWheelDelayMilliseconds),
+            8, 80);
         var fallbackResetAction = "not_run";
         var lastResetThumb = default(ScrollbarThumbProbe);
         var resetThumbHeight = 0;
