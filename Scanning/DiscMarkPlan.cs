@@ -13,9 +13,9 @@ namespace Soda.DiscMarks;
 internal sealed record DiscMarkPlan(string Id, string Inventory, HashSet<string> Lock, HashSet<string> Discard,
     string[] Order, int WarehouseCount)
 {
-    // End-to-end: a v2 fork must reject this request even if a new helper
+    // End-to-end: a membership-only v3 fork must reject this request even if a new helper
     // is paired with an older runtime after repair or rollback.
-    internal const int Version = 3;
+    internal const int Version = 4;
     internal const int Limit = 410_000;
     internal int Total => Lock.Count + Discard.Count;
     internal static string Digest(byte[] body) => Convert.ToHexString(SHA256.HashData(body)).ToLowerInvariant();

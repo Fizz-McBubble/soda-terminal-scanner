@@ -73,6 +73,7 @@ public static class LegacyRuntimeCatalog
     public const string Published141Version = "soda-scanner-zzz-next-ppocrv6-18-rc8-36-local-20261219";
     public const string Candidate142Version = "soda-scanner-zzz-next-ppocrv6-18-rc8-37-local-20261220";
     public const string Published144Version = "soda-scanner-zzz-next-ppocrv6-18-rc8-41-local-20261221";
+    public const string Published147Version = "soda-scanner-zzz-next-ppocrv6-18-rc8-44-local-20261222";
     public const string Published146Version = "soda-scanner-zzz-next-ppocrv6-18-rc8-43-local-20261221";
     public const string Published145Version = "soda-scanner-zzz-next-ppocrv6-18-rc8-42-local-20261221";
     public const string Published143Version = "soda-scanner-zzz-next-ppocrv6-18-rc8-40-local-20261220";
@@ -115,6 +116,7 @@ public static class LegacyRuntimeCatalog
         new(Published141Version, "soda-scanner-runtime-18-rc8-36-local-20261219-win-x64.zip", 142488695L, "47b0dd4152e857a98208a6bfda2581227eeed18e5871e6304a35b8278f9c0ed0", Load("runtime-files-1.4.1.json")),
         new(Candidate142Version, "soda-scanner-runtime-18-rc8-37-local-20261220-win-x64.zip", 142489185L, "00cb3312b617f774b17d0340c924b0bbf5b2ac3ea5d44e354f4df28af1e5fb86", Load("runtime-files-1.4.2.json")),
         new(Published144Version, "soda-scanner-runtime-18-rc8-41-local-20261221-win-x64.zip", 142504144L, "bf21325bb357106b1c889f03bb83d685b1142ab6bece0d60ea594a8b9f0da51e", Load("runtime-files-1.4.4.json")),
+        new(Published147Version, "soda-scanner-runtime-18-rc8-44-local-20261222-win-x64.zip", 142507342L, "40bf25475b8053fae99263edfd12a7ff4bbc4fb2ac78bbdcc6b7b5cc963df7db", Load("runtime-files-1.4.7.json")),
         new(Published146Version, "soda-scanner-runtime-18-rc8-43-local-20261221-win-x64.zip", 142504872L, "bff8f819e6cabb6c1e9b7a528e50213992de3c2c554f3687a23292a804fb55ac", Load("runtime-files-1.4.6.json")),
         new(Published145Version, "soda-scanner-runtime-18-rc8-42-local-20261221-win-x64.zip", 142504674L, "575467ca10a2ac3adf3052877842ae41b240d3f91db528cf28b67e2a053d1b02", Load("runtime-files-1.4.5.json")),
         new(Published143Version, "soda-scanner-runtime-18-rc8-40-local-20261220-win-x64.zip", 142499683L, "71dee9b89191d70315160282605ceda3e80d578016e3c56808db21887526abc6", Load("runtime-files-1.4.3.json")),

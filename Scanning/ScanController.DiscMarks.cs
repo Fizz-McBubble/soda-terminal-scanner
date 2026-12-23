@@ -19,10 +19,11 @@ public sealed partial class ScanController
     {
         var receipt = Path.Combine(directory, "disc-mark-result.json");
         var stop = Path.GetFullPath(Path.Combine(directory, "..", "disc-mark-stop"));
-        int locked = 0, discarded = 0, visited = 0;
+        int locked = 0, discarded = 0, visited = 0, top = 1;
         void Save(string phase, string? issue = null)
         {
             var summary = plan.Receipt(phase, locked, discarded, visited);
+            if (phase == "applying") summary["topRow"] = top;
             if (issue is not null) summary["issue"] = issue;
             var body = summary.ToJsonString();
             File.WriteAllText(receipt + ".tmp", body);
@@ -42,7 +43,12 @@ public sealed partial class ScanController
             Save("matching");
             var toItem = await R4StagingWriter.CreateMarkReaderAsync();
             var targets = R4StagingWriter.ResolveMarkTargets(plan, count, toItem(origin));
-            if (targets == null) { Save("changed"); return; }
+            if (targets == null)
+            {
+                Save("changed", count != plan.WarehouseCount ? "inventory_changed" :
+                    R4StagingWriter.ReadyMarkIdentity(toItem(origin)) == null ? "identity_uncertain" : "order_mismatch");
+                return;
+            }
             if (targets.Length == 0) { Save("done"); return; }
             Guard();
             Save("applying");
@@ -60,7 +66,6 @@ public sealed partial class ScanController
             var offset = profile.Point("driveDiscOffset");
             var step = profile.Point("driveDiscStep");
             var client = window.ClientScreenRect;
-            var top = 1;
             foreach (var target in targets)
             {
                 var row = target.Index / profile.VisibleColumns + 1;
@@ -68,7 +73,31 @@ public sealed partial class ScanController
                 var (targetTop, visualRow) = MarkTargetPosition(row, totalRows, maxTop);
                 while (top < targetTop)
                 {
+                    // Empty rows before the next target do not need a full
+                    // hover/release proof one by one. Move a small batch and
+                    // bind its exact position from the scrollbar displacement,
+                    // leaving at least one row for the existing strict
+                    // single-row path to confirm before the target is clicked.
+                    var remaining = targetTop - top;
                     Guard();
+                    if (!window.IsCloud && remaining >= 3)
+                    {
+                        var thumb = CaptureScrollbarThumbProbe(window, profile, includeThumbEnds: true);
+                        var pitch = ScrollbarPixelsPerLogicalRow(window, profile, thumb, maxTop);
+                        if (CanAdvanceGap(window.IsCloud, remaining, pitch))
+                        {
+                            Guard();
+                            guard.SuspendForAdvance();
+                            var gap = await AdvanceMarkGapAsync(window, profile, grid, rows.Length, thumb, pitch,
+                                Math.Min(BulkAdvanceMaxRows, remaining - 1), log, Guard, token);
+                            if (gap.Issue != null) { Save("changed", gap.Issue); return; }
+                            top += gap.Rows;
+                            visited += gap.Rows;
+                            guard.BindVerifiedPosition(top, gap.Thumb);
+                            Save("applying");
+                            continue;
+                        }
+                    }
                     guard.SuspendForAdvance();
                     var shift = await ScrollSafeBandOneRowWithRetryAsync(window, profile, options.ScrollAcceptMode,
                         grid, rows, top, maxTop, false, log, options.ScrollTickDelayOverrideMs, token);
@@ -98,8 +127,10 @@ public sealed partial class ScanController
                     if (!Unoccupied(badge)) return null;
                     return DiscGameMarkProbe.Read(window, card);
                 }
-                // Read only the already-open panel, during the existing settling interval.
-                // A swap within the approved subset follows the disc, not its old cell.
+                // Read only the already-open panel. After a selection the game fades
+                // the detail in, so the first readable button state can precede the
+                // final panel pixels. Wait for consecutive matching render frames
+                // before taking the baseline used to authorize the mark click.
                 ImageSignature[]? signature = null;
                 string? Identify()
                 {
@@ -126,7 +157,7 @@ public sealed partial class ScanController
                         return null;
                     }
                 }
-                var applied = await ApplySelectedMarkAsync(Read, () => ResolveSelectedMark(plan, Identify(), seen), desired =>
+                var applied = await ApplySelectedMarkAsync(Read, () => ResolveSelectedMark(plan, target.Index, Identify(), seen), desired =>
                 {
                     Guard();
                     using var current = window.CaptureFrame(panel);
@@ -137,7 +168,8 @@ public sealed partial class ScanController
                         throw new InvalidDataException("mark_panel_changed");
                     window.ClickDiscMark(geometry, desired);
                     Park();
-                }, ms => Task.Delay(ms, token), window.IsCloud);
+                }, ms => Task.Delay(ms, token), window.IsCloud,
+                    () => WaitForMarkPanelStableAsync(window, panel, rois, Guard, token));
                 if (applied != null)
                 {
                     if (applied == "locked") locked++;
@@ -148,12 +180,14 @@ public sealed partial class ScanController
             }
             Save("done");
         }
-        catch (InvalidDataException ex) when (ex.Message is "mark_position_uncertain" or "mark_readback_uncertain" or "mark_panel_changed")
+        catch (InvalidDataException ex) when (ex.Message is "mark_position_uncertain" or "mark_readback_uncertain" or "mark_panel_changed" or "mark_order_mismatch" or "mark_fade_timeout")
         {
             Save("changed", ex.Message switch
             {
                 "mark_readback_uncertain" => "readback_uncertain",
                 "mark_panel_changed" => "panel_changed",
+                "mark_order_mismatch" => "order_mismatch",
+                "mark_fade_timeout" => "panel_unstable",
                 _ => "identity_uncertain"
             });
         }
@@ -175,9 +209,17 @@ public sealed partial class ScanController
         return (top, visual);
     }
 
-    internal static string ResolveSelectedMark(DiscMarkPlan plan, string? key, HashSet<string> seen)
+    internal static string ResolveSelectedMark(DiscMarkPlan plan, int expectedIndex, string? key, HashSet<string> seen)
     {
-        if (key != null && seen.Add(key))
+        // Membership in the desired set is not enough. If the game list was
+        // reordered or Soda's snapshot was stale, the old cell can contain a
+        // different disc that also happens to be scheduled for marking. Bind
+        // the live OCR identity to this exact plan position before writing.
+        if ((uint)expectedIndex >= (uint)plan.Order.Length || key == null)
+            throw new InvalidDataException("mark_position_uncertain");
+        if (!string.Equals(key, plan.Order[expectedIndex], StringComparison.Ordinal))
+            throw new InvalidDataException("mark_order_mismatch");
+        if (seen.Add(key))
         {
             if (plan.Lock.Contains(key)) return "locked";
             if (plan.Discard.Contains(key)) return "discarded";
@@ -185,8 +227,47 @@ public sealed partial class ScanController
         throw new InvalidDataException("mark_position_uncertain");
     }
 
+    private const int MarkPanelSettlePollMilliseconds = 60;
+    private const int MarkPanelRequiredStableObservations = 2;
+    private const int MarkPanelLocalSettleTimeoutMilliseconds = 1200;
+    private const int MarkPanelCloudSettleTimeoutMilliseconds = 1800;
+
+    // DiscMark read() can say "clear" while the detail is still fading in: the
+    // buttons are readable before the artwork reaches its final luminance.
+    // Sample the same detail probe rectangles as the pre-click guard and let
+    // two consecutive stable observations absorb that fade. This only delays
+    // capturing the identity baseline; it does not authorize any weaker guard.
+    private static async Task<bool> WaitForMarkPanelStableAsync(GameWindow window, Rectangle panel,
+        IReadOnlyList<Rectangle> rois, Action guard, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var timeout = window.IsCloud
+            ? MarkPanelCloudSettleTimeoutMilliseconds
+            : MarkPanelLocalSettleTimeoutMilliseconds;
+        var started = Environment.TickCount64; // includes frame capture time
+        ImageSignature[]? previous = null;
+        var stableObservations = 0;
+        while (Environment.TickCount64 - started < timeout)
+        {
+            if (previous != null) await Task.Delay(window.IsCloud ? 90 : MarkPanelSettlePollMilliseconds, token);
+            guard();
+            using var frame = window.CaptureFrame(panel);
+            var current = CreateSignatures(frame, rois);
+            if (previous is not null && AreProbesStable(previous, current))
+            {
+                if (++stableObservations >= MarkPanelRequiredStableObservations) return true;
+            }
+            else
+            {
+                stableObservations = 0;
+            }
+            previous = current;
+        }
+        return false;
+    }
+
     internal static async Task<string?> ApplySelectedMarkAsync(Func<string?> read, Func<string> resolve,
-        Action<string> click, Func<int, Task> wait, bool cloud = false)
+        Action<string> click, Func<int, Task> wait, bool cloud = false, Func<Task<bool>>? waitForRenderStable = null)
     {
         string? desired = null;
         // Only poll while the selection or toggle is settling. After the first
@@ -209,8 +290,16 @@ public sealed partial class ScanController
                         await wait(110);
                         if (read() != expected) return false;
                     }
-                    var settling = wait(cloud ? 110 : 80);
-                    if (!afterClick) desired = resolve();
+                    var settling = wait(cloud ? 110 : 80); // overlaps fade checks and OCR
+                    if (!afterClick && waitForRenderStable is not null)
+                    {
+                        // Never take the OCR/visual baseline from a fade-in frame
+                        // and then compare it with the fully rendered panel.
+                        if (!await waitForRenderStable())
+                            throw new InvalidDataException("mark_fade_timeout");
+                        if (read() != expected) return false;
+                    }
+                    if (!afterClick) desired = resolve(); // bound to this cell
                     await settling;
                     return read() == expected;
                 }

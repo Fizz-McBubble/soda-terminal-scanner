@@ -8,7 +8,7 @@
     <AssemblyName>ZZZ-Scanner-Helper</AssemblyName>
     <RootNamespace>ZZZScannerHelper</RootNamespace>
     <DefineConstants>$(DefineConstants);SODA_MARK_HELPER</DefineConstants>
-    <Version>2.5.3</Version>
+    <Version>2.5.4</Version>
     <AssemblyVersion>$(Version).0</AssemblyVersion>
     <FileVersion>$(Version).0</FileVersion>
     <!-- Publishing outside the source tree must not make historical local obj/bin outputs compile inputs. -->

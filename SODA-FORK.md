@@ -5,6 +5,12 @@
 - Commit: `ff90891140016d3f1b738d73cb6cd9b291e17cec`
 - License: MIT; see `LICENSE`.
 
+## Screen Scan 1.4.8
+
+Helper 2.5.4 and r57 use marking protocol v4. The scanner waits for consecutive stable detail frames and checks the requested identity at the selected index before applying a mark. A position mismatch stops the operation. Local clients can traverse verified empty gaps in batches. Cloud sessions and dense scrollbars use single-row verification. This does not unlock, clear marks or dismantle items.
+
+Based in part on [IButterfieldI's contribution](https://github.com/Fizz-McBubble/soda-terminal-scanner/pull/2), with separate position checks and cloud behavior. See the MIT license.
+
 ## Screen Scan 1.4.7
 
 Includes the 1.4.6 bounded return-to-top changes. Scanning and marking now confirm the inventory is at the top before targeting a row and wait for transient selection or scrollbar drift to settle. An ambiguous position still stops the operation. No new game permissions are required.

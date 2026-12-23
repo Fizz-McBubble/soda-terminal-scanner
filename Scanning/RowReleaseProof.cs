@@ -5,7 +5,13 @@ namespace ZZZScannerNext.Scanning;
 internal sealed class RowReleaseProof(ScrollCell? baseline, bool cloud, double pitch)
 {
     internal const int Required = 2;
-    internal int Limit => baseline.HasValue || cloud ? ScrollCell.ReleaseLimit : 6;
+    // With an already-tracked selection the outline, thumb and band positions
+    // all constrain the result. Sparse marking normally has no such anchor, so
+    // its only proof is that the unanchored row signatures and thumb stop
+    // changing. The game's hover/scroll easing can outlast six short samples;
+    // allow a bounded settling window without changing the two-agreement rule.
+    internal const int UnanchoredLocalLimit = 24;
+    internal int Limit => baseline.HasValue || cloud ? ScrollCell.ReleaseLimit : UnanchoredLocalLimit;
     internal int Delay(int poll, int sample) =>
         cloud ? Math.Max(poll, sample <= 3 ? 45 : 75) : sample <= 6 ? poll : Math.Max(30, poll);
     private readonly List<int> frames = [];

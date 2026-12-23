@@ -62,6 +62,10 @@ internal static partial class Program
             _jobs.Publish(job, () =>
             {
                 _snapshot["discMarks"] = plan.Receipt(!finished && phase == "done" ? "applying" : phase, locked, discarded, visited);
+                if (phase == "applying" && receipt.TryGetProperty("topRow", out var row) &&
+                    row.ValueKind == JsonValueKind.Number && row.TryGetInt32(out var top) &&
+                    top > 0 && top <= (plan.WarehouseCount + 8) / 9)
+                    _snapshot["discMarks"]!["topRow"] = top;
                 if (phase == "changed" && receipt.TryGetProperty("issue", out var issue) &&
                     issue.ValueKind == JsonValueKind.String && issue.GetString() is
                     "outline_missing" or
@@ -72,7 +76,7 @@ internal static partial class Program
                     "position_unclear" or
                     "incomplete" or
                     "row_uncertain" or
-                    "identity_uncertain" or
+                    "identity_uncertain" or "inventory_changed" or "order_mismatch" or "panel_unstable" or
                     "readback_uncertain" or
                     "panel_changed")
                     _snapshot["discMarks"]!["issue"] = issue.GetString();
