@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Text.Json.Nodes;
 using System.Runtime.InteropServices;
 using Soda.DiscMarks;
 using ZZZScannerNext.Cleaning;
@@ -11,6 +12,28 @@ public sealed partial class ScanController
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int virtualKey);
 
+    // A verified scroll is progress for the watchdog, not a checked disc.
+    internal sealed class DiscMarkProgress(DiscMarkPlan plan)
+    {
+        private int checkedTargets, locked, discarded;
+
+        internal void RecordTarget(string? applied)
+        {
+            if (checkedTargets >= plan.Total) throw new InvalidDataException("mark_position_uncertain");
+            if (applied == "locked") locked++;
+            else if (applied == "discarded") discarded++;
+            else if (applied != null) throw new InvalidDataException("mark_position_uncertain");
+            checkedTargets++;
+        }
+
+        internal JsonObject Receipt(string phase, int topRow)
+        {
+            var result = plan.Receipt(phase, locked, discarded, checkedTargets);
+            if (phase == "applying") result["topRow"] = topRow;
+            return result;
+        }
+    }
+
     // The first position stays bound through OCR and marking. Only physical scrolls
     // advance it. The browser cannot provide pixel coordinates or input commands.
     private async Task SupplementGameMarksAsync(DiscMarkPlan plan, GameWindow window, ScanProfile profile,
@@ -19,11 +42,11 @@ public sealed partial class ScanController
     {
         var receipt = Path.Combine(directory, "disc-mark-result.json");
         var stop = Path.GetFullPath(Path.Combine(directory, "..", "disc-mark-stop"));
-        int locked = 0, discarded = 0, visited = 0, top = 1;
+        var progress = new DiscMarkProgress(plan);
+        var top = 1;
         void Save(string phase, string? issue = null)
         {
-            var summary = plan.Receipt(phase, locked, discarded, visited);
-            if (phase == "applying") summary["topRow"] = top;
+            var summary = progress.Receipt(phase, top);
             if (issue is not null) summary["issue"] = issue;
             var body = summary.ToJsonString();
             File.WriteAllText(receipt + ".tmp", body);
@@ -49,6 +72,8 @@ public sealed partial class ScanController
                     R4StagingWriter.ReadyMarkIdentity(toItem(origin)) == null ? "identity_uncertain" : "order_mismatch");
                 return;
             }
+            // Only the already inspected first cell can be excluded by the resolver.
+            if (targets.Length < plan.Total) progress.RecordTarget(null);
             if (targets.Length == 0) { Save("done"); return; }
             Guard();
             Save("applying");
@@ -92,7 +117,6 @@ public sealed partial class ScanController
                                 Math.Min(BulkAdvanceMaxRows, remaining - 1), log, Guard, token);
                             if (gap.Issue != null) { Save("changed", gap.Issue); return; }
                             top += gap.Rows;
-                            visited += gap.Rows;
                             guard.BindVerifiedPosition(top, gap.Thumb);
                             Save("applying");
                             continue;
@@ -108,7 +132,6 @@ public sealed partial class ScanController
                         return;
                     }
                     guard.BindVerifiedPosition(++top, shift.VerifiedThumb);
-                    visited++;
                     Save("applying");
                 }
                 Guard();
@@ -170,12 +193,7 @@ public sealed partial class ScanController
                     Park();
                 }, ms => Task.Delay(ms, token), window.IsCloud,
                     () => WaitForMarkPanelStableAsync(window, panel, rois, Guard, token));
-                if (applied != null)
-                {
-                    if (applied == "locked") locked++;
-                    else discarded++;
-                }
-                visited++;
+                progress.RecordTarget(applied);
                 Save("applying");
             }
             Save("done");

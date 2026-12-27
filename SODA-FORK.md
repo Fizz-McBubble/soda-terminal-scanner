@@ -5,6 +5,10 @@
 - Commit: `ff90891140016d3f1b738d73cb6cd9b291e17cec`
 - License: MIT; see `LICENSE`.
 
+## Screen Scan 1.5.0
+
+Helper 2.5.5 tracks verified row advances separately from checked targets. Scanner r58 records the warehouse count and whether all S-Rank Discs come first after a verified full traversal. Marking still requires individual identity checks. RC8.47 updates the OCR dependency YamlDotNet to 18.1.2. The installer recognizes 1.4.8 and the 1.4.9 test build during recovery.
+
 ## Screen Scan 1.4.8
 
 Helper 2.5.4 and r57 use marking protocol v4. The scanner waits for consecutive stable detail frames and checks the requested identity at the selected index before applying a mark. A position mismatch stops the operation. Local clients can traverse verified empty gaps in batches. Cloud sessions and dense scrollbars use single-row verification. This does not unlock, clear marks or dismantle items.

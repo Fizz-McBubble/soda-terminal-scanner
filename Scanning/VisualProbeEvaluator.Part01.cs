@@ -22,14 +22,10 @@ internal static class ScrollTopResetCoordinator
         actual.IsCloseTo(expected, Math.Max(0, tolerance));
 
     public static async Task<ScrollTopResetResult> RunAsync(
-        int configuredMaximumWheelTicks,
-        int wheelDelayMilliseconds,
-        int clickDelayMilliseconds,
-        Color expectedColor,
-        int tolerance,
+        int configuredMaximumWheelTicks, int wheelDelayMilliseconds, int clickDelayMilliseconds,
+        Color expectedColor, int tolerance,
         Func<Color> captureTopPixel,
-        Action wheelUp,
-        Action clickTop,
+        Action wheelUp, Action clickTop,
         Action<ScrollTopResetTrace>? trace,
         CancellationToken token,
         Func<int, CancellationToken, Task>? delayAsync = null,
@@ -362,18 +358,10 @@ internal static class ScrollbarTopResetPlanner
 
     public static bool IsAtTop(
         int trackEndpointAY, int trackEndpointBY, int thumbStartY, int thumbEndY) =>
-        Math.Abs(
-            Math.Min(thumbStartY, thumbEndY)
-            - Math.Min(trackEndpointAY, trackEndpointBY)) <= TopEdgeTolerancePixels;
+        Math.Abs(Math.Min(thumbStartY, thumbEndY) - Math.Min(trackEndpointAY, trackEndpointBY)) <= TopEdgeTolerancePixels;
 }
 
-internal enum RowAdvanceDecision
-{
-    NoMove,
-    OneRow,
-    TwoRows,
-    Ambiguous
-}
+internal enum RowAdvanceDecision { NoMove, OneRow, TwoRows, Ambiguous }
 
 internal readonly record struct RowVisualSignature(ulong Hash, short[] NormalizedLuminance);
 
@@ -496,8 +484,7 @@ internal readonly record struct RowAdvanceEvidence(
     int BestRows, int BestScore, int SecondScore, int Margin,
     bool Strong,
     int NoMoveScore, int OneRowScore, int TwoRowScore,
-    int MovedDistance,
-    string Reason)
+    int MovedDistance, string Reason)
 {
     public bool UsesScrollbarPosition =>
         Reason.StartsWith("scrollbar_", StringComparison.Ordinal);

@@ -65,7 +65,8 @@ internal static partial class R4StagingWriter
         int expectedTotal,
         string viewport,
         IReadOnlyList<R4ScanRecord> records,
-        int maxItems = 0)
+        int maxItems = 0,
+        Dictionary<string, object>? markLayout = null)
     {
         var ordered = records.OrderBy(record => record.Sequence).ToArray();
         if (ordered.Length != expectedTotal
@@ -118,7 +119,8 @@ internal static partial class R4StagingWriter
             ["viewport"] = viewport,
             ["legacyAdapter"] = null
         };
-        batch["manifest"] = new Dictionary<string, object?>
+        if (markLayout != null) sourceIdentity["markLayout"] = markLayout;
+        var manifest = new Dictionary<string, object?>
         {
             ["schemaVersion"] = 2,
             ["batchId"] = batchId,
@@ -131,6 +133,8 @@ internal static partial class R4StagingWriter
             ["payloadHash"] = ContentHash(payloadIdentity),
             ["sourceHash"] = ContentHash(sourceIdentity)
         };
+        if (markLayout != null) manifest["markLayout"] = markLayout;
+        batch["manifest"] = manifest;
         var staging = new Dictionary<string, object?>
         {
             ["format"] = "soda-terminal-scan-staging",
@@ -176,6 +180,7 @@ internal static partial class R4StagingWriter
         };
 
         manifest["schemaVersion"] = 2;
+        if (manifest["markLayout"] is { } layout) sourceIdentity["markLayout"] = layout.DeepClone();
         manifest["payloadHash"] = ContentHash(payloadIdentity);
         manifest["sourceHash"] = ContentHash(sourceIdentity);
         await File.WriteAllTextAsync(outputFile, root.ToJsonString(JsonDefaults.Write));

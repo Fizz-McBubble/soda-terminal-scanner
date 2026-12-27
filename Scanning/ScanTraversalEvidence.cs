@@ -32,6 +32,15 @@ internal sealed class ScanTraversalEvidence
         return selected;
     }
 
+    // Called only after complete grid traversal and exact S selection were verified.
+    // Only publish aggregate layout facts, never screenshots or cell evidence.
+    internal Dictionary<string, object> MarkLayout(int selected) => new()
+    {
+        ["warehouseTotal"] = cells.Count,
+        ["sPrefix"] = cells.Take(selected).All(c => c.Rarity == "S") &&
+                      cells.Skip(selected).All(c => c.Rarity != "S")
+    };
+
     internal static void EnsureImportable(int selected)
     {
         if (selected == 0)

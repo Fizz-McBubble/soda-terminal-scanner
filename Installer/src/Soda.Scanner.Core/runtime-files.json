@@ -6,8 +6,8 @@
   },
   {
     "path": "helper\\ZZZ-Scanner-Helper.exe",
-    "size": 8474112,
-    "sha256": "ced1703a3b65efb2ad1a95e6ea63887c7492e80b550a3d63fc10a3d83f73f41f"
+    "size": 8475136,
+    "sha256": "10db50d2ddff4755022ddf294ef1a1ab1b01c06fbad2dea47c7f95dbc861fc29"
   },
   {
     "path": "LICENSE-ZZZ-Scanner.Next-MIT.txt",
@@ -51,8 +51,8 @@
   },
   {
     "path": "native\\ZZZ-Scanner.Next.Soda.exe",
-    "size": 72684788,
-    "sha256": "709df94fb3eabacdf2f0082e88ece5f7889425b0cffc1559f20790d266196af7"
+    "size": 72685240,
+    "sha256": "5cd8bbd613bb873f18392f1c3dc474a10e41ce8845d284b439e24712bdc8f229"
   },
   {
     "path": "notices\\DotNet-8-LICENSE.txt",
@@ -96,8 +96,8 @@
   },
   {
     "path": "notices\\README.md",
-    "size": 3737,
-    "sha256": "89fbbc2769d70b989a66f44feaf2d381bc152841aca6c6cf49eebdb6ab126165"
+    "size": 3770,
+    "sha256": "8a1ddb15a81d79d3e6988cc9780c0568bb469dfec04e138656437845ba4dc63e"
   },
   {
     "path": "notices\\SharpGen.Runtime-2.4.2-beta-LICENSE.txt",
@@ -135,9 +135,9 @@
     "sha256": "dccc37253abc6eda161fadb5c958fbe232d00cc0ccc19b206ff82b72303d3587"
   },
   {
-    "path": "notices\\YamlDotNet-16.3.0-LICENSE.txt",
-    "size": 1129,
-    "sha256": "556ab734f87bd3a2de1150cfc446524721405aa5d7667c22766a6995ecbc6689"
+    "path": "notices\\YamlDotNet-18.1.2-LICENSE.txt",
+    "size": 1110,
+    "sha256": "daea8b7f1b2bab48ea12ad50b0ce91634669d99d7dd0cb64aed8dffeeef69ed3"
   },
   {
     "path": "ocr\\msvcp140_1.dll",
@@ -176,8 +176,8 @@
   },
   {
     "path": "ocr\\Soda.ScannerPpOcrV6.exe",
-    "size": 41054562,
-    "sha256": "b0cb05b350f3381f972ef8312b2c9f1a3698872afbf06b043464eefd57ac2338"
+    "size": 35690719,
+    "sha256": "5ec359f29c4036309fc253934fd684168c9e86d82c1899c8c56caac667151706"
   },
   {
     "path": "ocr\\VC-RUNTIME-NOTICE.txt",
@@ -202,6 +202,6 @@
   {
     "path": "scanner-runtime.json",
     "size": 7776,
-    "sha256": "ae035904f0390d9888570a90cf433232095e4fdacd3735b7d7eaaebc56ac77c6"
+    "sha256": "0ab9fef9fa20eea9b68e1c29da5fb8b98c38ff60d257a80e56d8083e9701f257"
   }
 ]

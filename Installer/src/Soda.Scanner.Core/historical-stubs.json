@@ -238,5 +238,20 @@
     "version": "1.4.6",
     "size": 36104434,
     "sha256": "b0066f31f7f854ecc1eebc112c1cc6652c49cfb9cf9735589ca999240b0286bf"
+  },
+  {
+    "version": "1.4.7",
+    "size": 36104862,
+    "sha256": "d691533ed26bed13c3e2088a5bdc79c1ceaa98296bcc4fb4ea048f615ea518a8"
+  },
+  {
+    "version": "1.4.8",
+    "size": 36105288,
+    "sha256": "36dc8e183fb497b6efae535a5e44ceba6c8e7a354515f98b4a6b414d7599f06f"
+  },
+  {
+    "version": "1.4.9",
+    "size": 36104809,
+    "sha256": "3b83dd024b5b19061888eff41ba0c5ce76bb377dd730ba59048ba5ef0e084204"
   }
 ]

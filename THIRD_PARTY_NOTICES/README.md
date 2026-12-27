@@ -17,7 +17,7 @@ at the ZIP root as `LICENSE-ZZZ-Scanner.Next-MIT.txt`.
 | Vortice.Direct3D11, Vortice.DXGI, Vortice.DirectX | 3.8.3 | `Vortice.Windows-3.8.3-LICENSE.txt` | [Vortice.Windows license](https://github.com/amerkoleci/Vortice.Windows/blob/9e609cb9439c9872aa1b339f177e40ec96f77239/LICENSE), at the commit recorded in the 3.8.3 NuGet metadata. |
 | Vortice.Mathematics | 2.1.0 | `Vortice.Mathematics-2.1.0-LICENSE.txt` | [Vortice.Mathematics license](https://github.com/amerkoleci/Vortice.Mathematics/blob/fa05ec6dcba48f3f7331791da6dc7f3d866b2ad6/LICENSE), at the commit recorded in the 2.1.0 NuGet metadata. |
 | SharpGen.Runtime, SharpGen.Runtime.COM | 2.4.2-beta | `SharpGen.Runtime-2.4.2-beta-LICENSE.txt` | [SharpGenTools license](https://github.com/SharpGenTools/SharpGenTools/blob/6990bcafe124a4c22515ad19cee5a081da8db67b/LICENSE.txt), at the commit recorded in the NuGet metadata. |
-| YamlDotNet | 16.3.0 | `YamlDotNet-16.3.0-LICENSE.txt` | [YamlDotNet v16.3.0 license](https://github.com/aaubry/YamlDotNet/blob/v16.3.0/LICENSE.txt). |
+| YamlDotNet | 18.1.2 | `YamlDotNet-18.1.2-LICENSE.txt` | [YamlDotNet v18.1.2 license](https://github.com/aaubry/YamlDotNet/blob/v18.1.2/LICENSE.txt). |
 
 The package does not include Python, PaddlePaddle or a game asset image. The
 model's license declaration and byte identity are recorded above; this notice

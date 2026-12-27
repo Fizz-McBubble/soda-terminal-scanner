@@ -447,7 +447,9 @@ public sealed partial class ScanController
             var r4File = await R4StagingWriter.WriteAsync(
                 outputDir, r4ExpectedTotal, viewport,
                 r4Records.OrderBy(pair => pair.Key).Select(pair => pair.Value).ToArray(),
-                options.MaxItems);
+                options.MaxItems,
+                options.MaxItems == 0 && options.Rarities.Count == 1 && options.Rarities.Contains("S")
+                    ? counters.Traversal.MarkLayout(r4ExpectedTotal) : null);
             scanLog.WriteEvent("R4_MANIFEST_READY", $"expectedTotal={r4ExpectedTotal}, warehouseTotal={observedTotal.Value}, maxItems={options.MaxItems}, records={r4Records.Count}, file={Path.GetFileName(r4File)}");
         }
         scanLog.WriteEvent(
