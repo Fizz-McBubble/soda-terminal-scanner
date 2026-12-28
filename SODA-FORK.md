@@ -5,6 +5,10 @@
 - Commit: `ff90891140016d3f1b738d73cb6cd9b291e17cec`
 - License: MIT; see `LICENSE`.
 
+## Screen Scan 1.5.1
+
+Scanner r59 compares the starting row and adjacent frames through hover release. Runtime RC8.48 keeps the existing Helper 2.5.5 and PP-OCRv6 files. The installer recognizes 1.5.0 for upgrade and recovery. Live game verification remains pending.
+
 ## Screen Scan 1.5.0
 
 Helper 2.5.5 tracks verified row advances separately from checked targets. Scanner r58 records the warehouse count and whether all S-Rank Discs come first after a verified full traversal. Marking still requires individual identity checks. RC8.47 updates the OCR dependency YamlDotNet to 18.1.2. The installer recognizes 1.4.8 and the 1.4.9 test build during recovery.

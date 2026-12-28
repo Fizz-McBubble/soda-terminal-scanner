@@ -52,6 +52,49 @@ internal sealed class NativeEdgeClickSettleTracker(int movementTolerance, int st
 
     public bool CanObserveRelease(double elapsedMilliseconds) => elapsedMilliseconds < MovingTimeoutMilliseconds;
 
+    private int stableOneRow;
+    private int stableZero;
+    private bool incompleteZeroHistory;
+
+    // A phase change alone can extend observation of this click, never prove
+    // a row. Count only consecutive same-position proofs towards settlement.
+    public bool ObservePosition(NativeEdgeFrameEvidence frame, double elapsedMilliseconds)
+    {
+        if (!CanObserve(elapsedMilliseconds))
+        {
+            // A late capture cannot earn a stable frame or hide a contradiction.
+            incompleteZeroHistory |= !frame.Stationary || !frame.FrameStable;
+            return false;
+        }
+        Observe(frame.Position.MovedDistance, frame.FrameStable ? 0 : stabilityTolerance + 1,
+            elapsedMilliseconds, independentMovement: frame.CenterDelta is not null and not 0
+                || !frame.FromBaseline.Stable,
+            allowSettlement: false, independentlyStationary: frame.Stationary);
+        incompleteZeroHistory |= frame.StartDelta != 0 || frame.EndDelta != 0;
+        stableZero = frame.Stationary && frame.FrameStable ? stableZero + 1 : 0;
+        stableOneRow = frame.FrameStable && frame.Position is { Strong: true, Decision: RowAdvanceDecision.OneRow }
+            ? stableOneRow + 1 : 0;
+        return stableOneRow >= RequiredStableFrames;
+    }
+
+    public bool CanReleaseStationary(double elapsedMilliseconds) =>
+        !SawMovement && !incompleteZeroHistory && stableZero >= 3
+        && elapsedMilliseconds >= InitialObservationTimeoutMilliseconds && CanObserveRelease(elapsedMilliseconds);
+
+    public bool ObserveReleasedPosition(RowAdvanceDecision provisional, NativeEdgeFrameEvidence frame, double elapsedMilliseconds)
+    {
+        if (provisional == RowAdvanceDecision.NoMove)
+        {
+            // A late move followed by a return cannot authorize wheel recovery.
+            incompleteZeroHistory |= !frame.Stationary;
+            SawMovement |= frame.CenterDelta is not null and not 0 || !frame.FromBaseline.Stable;
+            return ObserveRelease(CanReleaseStationary(elapsedMilliseconds) && frame.FrameStable, elapsedMilliseconds);
+        }
+
+        return ObserveRelease(provisional == RowAdvanceDecision.OneRow && stableOneRow >= RequiredStableFrames
+            && frame.FrameStable && frame.Position.Strong && frame.Position.Decision == provisional, elapsedMilliseconds);
+    }
+
     public bool ObserveRelease(bool verifiedStablePosition, double elapsedMilliseconds)
     {
         if (!CanObserveRelease(elapsedMilliseconds))

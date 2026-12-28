@@ -33,6 +33,7 @@ internal static class RuntimeCompatibilityTests
                 "1.3.3" => LegacyRuntimeCatalog.Published133Version,
                 "1.4.8" => LegacyRuntimeCatalog.Published148Version,
                 "1.4.9" => LegacyRuntimeCatalog.Candidate149Version,
+                "1.5.0" => LegacyRuntimeCatalog.Published150Version,
                 _ => throw new InvalidOperationException("unsupported_legacy_fixture")
             };
             var legacy = LegacyRuntimeCatalog.Packages.Single(p => p.Version == legacyRuntimeVersion);

@@ -46,6 +46,7 @@
     <EmbeddedResource Include="runtime-files-1.4.6.json" />
     <EmbeddedResource Include="runtime-files-1.4.8.json" />
     <EmbeddedResource Include="runtime-files-1.4.9.json" />
+    <EmbeddedResource Include="runtime-files-1.5.0.json" />
     <EmbeddedResource Include="runtime-files-1.4.7.json" />
     <EmbeddedResource Include="runtime-files-1.4.5.json" />
     <EmbeddedResource Include="runtime-files-1.4.3.json" />

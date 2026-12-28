@@ -245,12 +245,9 @@ public sealed partial class ScanController
                 await ResetListToTopAsync(window, profile, progress, counters, scanLog, preflight.InventoryCount, linked.Token);
                 Report(progress, counters, "已定位到驱动盘列表顶部。");
 
-                // v6's fixed production geometry uses the guarded field-wise
-                // retry even in a neutral visual environment; legacy engines
-                // keep the existing shifted-environment-only behavior.
+                // PP-OCRv6 always permits guarded per-field retries. Legacy engines require a shifted environment.
                 var normalizedRetryEnabled = shiftedVisualEnvironment || options.OcrEngine == OcrEngine.PpOcrV6;
-                // Marking queues only one origin. Finish selecting it before lending
-                // the already-warm preflight recognizer to that single worker.
+                // Marking lends the warm preflight recognizer to a single worker after selecting the origin.
                 Task[] StartWorkers(IOcrRecognizer? borrowed = null) =>
                     StartOcrWorkers(queue, ocrResults, outputDir, options, scanLog, ocrWorkerCount, ocrIntraOpThreads,
                         counters, ocrDiagnostics, ocrShadowDataset, fastOcrShadow, fastOcrAssist, fastOcrAssistRecorder,

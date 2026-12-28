@@ -244,7 +244,9 @@ public sealed partial class ScanController
         var beforeRows = before.Rows;
         var beforeListHash = FormatNativeEdgeListHash(beforeRows);
         var pixelsPerRow = ScrollbarPixelsPerLogicalRow(window, profile, before.Scrollbar, maxVisibleTop);
-        var previous = before;
+        // At most 300 samples at the minimum poll interval. Defer formatting
+        // until failure or an explicit probe, outside the click deadline.
+        var trace = new List<(NativeEdgeFrameEvidence Frame, int ElapsedMs, bool Release)>();
         var latest = before;
         var watch = Stopwatch.StartNew();
         var settle = new NativeEdgeClickSettleTracker(ListMovementTolerance, ListStableTolerance, window.IsCloud);
@@ -263,27 +265,20 @@ public sealed partial class ScanController
             token.ThrowIfCancellationRequested();
             await Task.Delay(pollMilliseconds, token);
             if (!settle.CanObserve(watch.Elapsed.TotalMilliseconds)) break;
-            latest = CaptureNativeEdgeViewport(window, profile, listGridRect, rowSignatureRects,
+            var observed = CaptureNativeEdgeViewport(window, profile, listGridRect, rowSignatureRects,
                 probeFrames is null ? null : probeFrames.CaptureObserved);
             token.ThrowIfCancellationRequested();
-            var currentMovementDistance = AverageSignatureDistance(
-                beforeRows,
-                latest.Rows,
-                [(0, 0), (1, 1), (2, 2)]);
-            latestEvidence = EvaluateNativeEdgePosition(
-                before, latest, pixelsPerRow);
-            var pixelDelta = ScrollbarDelta(before.Scrollbar, latest.Scrollbar);
-            var frameStable = NativeEdgeFrameStable(previous, latest, out var phaseDifference);
-            if (settle.Samples == 0 || settle.Samples % 10 == 0)
+            var frame = EvaluateNativeEdgePosition(before, latest, observed, pixelsPerRow);
+            var elapsed = watch.Elapsed.TotalMilliseconds;
+            trace.Add((frame, (int)elapsed, false));
+            var provisionalOne = settle.ObservePosition(frame, elapsed);
+            if (trace.Count % 10 == 1)
                 scanLog.WriteEvent("EDGE_PHASE_STABILITY",
-                    $"visibleTopLogicalRow={visibleTopLogicalRow}, changedPermille={phaseDifference.ChangedPermille}, maxTileDelta={phaseDifference.MaximumDelta}, gridStable={phaseDifference.Stable}, beforeThumb={previous.Scrollbar.StartY}-{previous.Scrollbar.EndY}, afterThumb={latest.Scrollbar.StartY}-{latest.Scrollbar.EndY}, frameStable={frameStable}");
-            previous = latest;
-            settle.Observe(currentMovementDistance, frameStable ? 0 : ListStableTolerance + 1,
-                watch.Elapsed.TotalMilliseconds, independentMovement: pixelDelta is not null and not 0,
-                allowSettlement: false,
-                independentlyStationary: latestEvidence.Strong
-                    && latestEvidence.Decision == RowAdvanceDecision.NoMove
-                    && latestEvidence.Reason == "scrollbar_and_leading_phase_no_move");
+                    $"visibleTopLogicalRow={visibleTopLogicalRow}, changedPermille={frame.FromPrevious.ChangedPermille}, maxTileDelta={frame.FromPrevious.MaximumDelta}, gridStable={frame.FromPrevious.Stable}, beforeThumb={latest.Scrollbar.StartY}-{latest.Scrollbar.EndY}, afterThumb={observed.Scrollbar.StartY}-{observed.Scrollbar.EndY}, frameStable={frame.FrameStable}");
+            latest = observed;
+            latestEvidence = frame.Position;
+            var pixelDelta = frame.CenterDelta;
+            var frameStable = frame.FrameStable;
             if (watch.Elapsed.TotalMilliseconds >= settle.TimeoutMilliseconds) break;
             if (lastLoggedDecision != latestEvidence.Decision)
             {
@@ -297,8 +292,7 @@ public sealed partial class ScanController
                 scanLog.WriteEvent("EDGE_CLICK_SETTLE_EXTENDED",
                     $"visibleTopLogicalRow={visibleTopLogicalRow}, elapsedMs={watch.Elapsed.TotalMilliseconds:F1}, movementDistance={settle.MovementDistance}, stableFrames={settle.StableFrames}, timeoutMs={settle.TimeoutMilliseconds}, reason=continue_original_click_observation");
             }
-            if (settle.StableFrames >= NativeEdgeClickSettleTracker.RequiredStableFrames
-                && latestEvidence.Strong && latestEvidence.Decision == RowAdvanceDecision.OneRow)
+            if (provisionalOne)
             {
                 provisional = RowAdvanceDecision.OneRow;
                 break;
@@ -307,11 +301,7 @@ public sealed partial class ScanController
 
         // A stationary click may be retried only after the full original window
         // and an independent zero-position proof. Identical cards are not bottom.
-        if (provisional is null && !settle.SawMovement
-            && watch.ElapsedMilliseconds >= settle.InitialObservationTimeoutMilliseconds
-            && settle.StableFrames >= 3 && latestEvidence.Strong
-            && latestEvidence.Decision == RowAdvanceDecision.NoMove
-            && ScrollbarDelta(before.Scrollbar, latest.Scrollbar) == 0)
+        if (provisional is null && settle.CanReleaseStationary(watch.Elapsed.TotalMilliseconds))
         {
             provisional = RowAdvanceDecision.NoMove;
         }
@@ -332,18 +322,17 @@ public sealed partial class ScanController
                 probeFrames is null ? null : probeFrames.CaptureReleased);
             token.ThrowIfCancellationRequested();
             if (!settle.CanObserveRelease(watch.Elapsed.TotalMilliseconds)) break;
-            var evidence = EvaluateNativeEdgePosition(
-                before,
-                released,
-                pixelsPerRow);
-            var frameStable = NativeEdgeFrameStable(latest, released, out _);
-            var samePosition = evidence.Strong && evidence.Decision == provisional
-                && frameStable
-                && (provisional != RowAdvanceDecision.NoMove || ScrollbarDelta(before.Scrollbar, released.Scrollbar) == 0);
-            var releaseConfirmed = settle.ObserveRelease(samePosition, watch.Elapsed.TotalMilliseconds);
+            var frame = EvaluateNativeEdgePosition(before, latest, released, pixelsPerRow);
+            var elapsed = watch.Elapsed.TotalMilliseconds;
+            trace.Add((frame, (int)elapsed, true));
+            var evidence = frame.Position;
+            var frameStable = frame.FrameStable;
+            var releaseConfirmed = settle.ObserveReleasedPosition(provisional.Value, frame, elapsed);
             scanLog.WriteEvent("EDGE_CLICK_RELEASE_EVIDENCE", $"visibleTopLogicalRow={visibleTopLogicalRow}, sample={sample}, provisional={provisional}, decision={evidence.Decision}, strong={evidence.Strong}, scrollbarDelta={ScrollbarDelta(before.Scrollbar, released.Scrollbar)}, scrollbarPixelsPerRow={pixelsPerRow:F3}, beforeThumb={latest.Scrollbar.StartY}-{latest.Scrollbar.EndY}, afterThumb={released.Scrollbar.StartY}-{released.Scrollbar.EndY}, frameStable={frameStable}, stableMatches={settle.ReleaseStableFrames}/{NativeEdgeClickSettleTracker.RequiredStableFrames}, elapsedMs={watch.Elapsed.TotalMilliseconds:F1}, deadlineMs={NativeEdgeClickSettleTracker.MovingTimeoutMilliseconds}, reason={evidence.Reason}");
             latest = released;
             latestEvidence = evidence;
+            if (provisional == RowAdvanceDecision.NoMove && !settle.CanReleaseStationary(elapsed))
+                break;
             if (releaseConfirmed && settle.CanObserveRelease(watch.Elapsed.TotalMilliseconds))
                 return Finish(true, provisional == RowAdvanceDecision.OneRow ? 1 : 0, "native_edge_position_release_confirmed");
         }
@@ -352,6 +341,14 @@ public sealed partial class ScanController
         NativeEdgeClickSettleResult Finish(bool accepted, int? rowsAdvanced, string reason)
         {
             watch.Stop();
+            if (!accepted || probeFrames is not null)
+            {
+                for (var i = 0; i < trace.Count; i++)
+                {
+                    var (frame, elapsed, release) = trace[i];
+                    scanLog.WriteEvent("EDGE_POSITION_FRAME", frame.Describe(i + 1, elapsed, release));
+                }
+            }
             var result = new NativeEdgeClickSettleResult(
                 accepted, rowsAdvanced == 1, settle.MovementDistance, settle.StableFrames,
                 settle.Samples, watch.Elapsed.TotalMilliseconds, reason, targetPoint,
@@ -388,8 +385,9 @@ public sealed partial class ScanController
         return new NativeEdgeViewport(rows, scrollbar, phase);
     }
 
-    private static RowAdvanceEvidence EvaluateNativeEdgePosition(
+    private static NativeEdgeFrameEvidence EvaluateNativeEdgePosition(
         NativeEdgeViewport before,
+        NativeEdgeViewport previous,
         NativeEdgeViewport after,
         double pixelsPerRow)
     {
@@ -397,30 +395,9 @@ public sealed partial class ScanController
         var distance = AverageSignatureDistance(before.Rows, after.Rows, [(0, 0), (1, 1), (2, 2)]);
         var structural = RowAdvanceEvaluator.Evaluate(verification.NoMoveScore,
             verification.OneRowScore, verification.TwoRowScore, distance);
-        var leadingPhaseUnchanged = before.Scrollbar.Found && after.Scrollbar.Found
-            && (before.Scrollbar.EndY - before.Scrollbar.StartY) == (after.Scrollbar.EndY - after.Scrollbar.StartY)
-            && after.Scrollbar.CenterY == before.Scrollbar.CenterY
-            && structural.Decision == RowAdvanceDecision.NoMove
-            && structural.Strong
-            && NativeEdgePhaseProbe.Compare(before.Phase, after.Phase).Stable;
-        return NativeEdgePositionPolicy.Resolve(
-            structural,
-            before.Scrollbar,
-            after.Scrollbar,
-            pixelsPerRow,
-            leadingPhaseUnchanged);
-    }
-
-    private static bool NativeEdgeFrameStable(
-        NativeEdgeViewport before,
-        NativeEdgeViewport after,
-        out NativeEdgePhaseDifference phaseDifference)
-    {
-        phaseDifference = NativeEdgePhaseProbe.Compare(before.Phase, after.Phase);
-        return phaseDifference.Stable
-            && before.Scrollbar.Found && after.Scrollbar.Found
-            && before.Scrollbar.StartY == after.Scrollbar.StartY
-            && before.Scrollbar.EndY == after.Scrollbar.EndY;
+        return NativeEdgeFrameEvidence.Measure(structural, pixelsPerRow,
+            before.Scrollbar, previous.Scrollbar, after.Scrollbar,
+            before.Phase, previous.Phase, after.Phase);
     }
 
     private static bool UseVerifiedWheelForFullEdgeTarget(GameWindow window, ScanProfile profile, Rectangle listGridRect)

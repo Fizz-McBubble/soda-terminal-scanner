@@ -17,7 +17,7 @@ Soda 当前生产入口。Soda 使用本机 Helper 直接启动扫描器，识�
 
 首次安装可选盘，升级沿用原目录。驱动盘补标需在网页另行确认，请保持导入时的仓库顺序。仅为匹配的无标记盘补锁定或弃置，保留已有标记，不拆解。
 
-请从 [发行页](https://github.com/Fizz-McBubble/soda-terminal-scanner/releases/latest) 下载 Soda-Scanner-Setup.exe。1.5.0 包含 Helper 2.5.5、扫描核心 r58 和 RC8.47。补标时，只有逐张核对过的盘才计入进度。滚动到新行时工具会继续工作。安装器和诊断支持中英文。游戏文字请切换为简体中文或英文。国际服英文整仓和自动翻页待实机验证。下方为上游文档。
+请从 [发行页](https://github.com/Fizz-McBubble/soda-terminal-scanner/releases/latest) 下载 Soda-Scanner-Setup.exe。1.5.1 包含 Helper 2.5.5、扫描核心 r59 和 RC8.48。自动翻页时，工具会对照翻页前的位置和上一帧，确认列表是否已停稳。补标时，只有逐张核对过的盘才计入进度。滚动到新行时工具会继续工作。安装器和诊断支持中英文。游戏文字请切换为简体中文或英文。国际服英文整仓和自动翻页待实机验证。下方为上游文档。
 
 [English](README.md) | 简体中文
 
