@@ -260,6 +260,13 @@ public sealed partial class ScanController
             image.UnlockBits(pixels);
         }
 
+        // The equipped character portrait may enter the bottom edge. Only
+        // ignore this clipped band when a full half-line separates it from
+        // both title lines. Three adjacent text rows remain ambiguous.
+        if (textBands.Count == 3 && textBands[2].Bottom == title.Bottom
+            && textBands[2].Top - textBands[1].Bottom >= nameRoi.Height / 2
+            && textBands[2].Top >= nameRoi.Top + nameRoi.Height * 2)
+            textBands.RemoveAt(2);
         if (textBands.Count != 2 || textBands[0].Top >= nameRoi.Bottom
             || textBands[1].Top <= textBands[0].Bottom) return [];
         var padding = Math.Max(1, nameRoi.Height / 8);
@@ -273,7 +280,7 @@ public sealed partial class ScanController
         ];
     }
 
-    private static WrappedEnglishDiscTitle? RecoverWrappedDiscTitle(
+    internal static WrappedEnglishDiscTitle? RecoverWrappedDiscTitle(
         IOcrRecognizer recognizer, Bitmap image, IReadOnlyList<CvRect> rois, OcrResult original,
         DiscNameMatcher names, CancellationToken token)
     {
@@ -281,10 +288,33 @@ public sealed partial class ScanController
         var bands = FindWrappedDiscTitleBands(image, rois[0], rois[1]);
         if (bands.Count != 2) return null;
         token.ThrowIfCancellationRequested();
-        return TryResolveWrappedEnglishDiscTitle(original, names, recognizer.Recognize(image, bands));
+        var result = TryResolveWrappedEnglishDiscTitle(original, names, recognizer.Recognize(image, bands));
+        if (result is not null) return result;
+
+        // A wrapped English title can place the closing [slot] just beyond
+        // the single-line field. Keep the line detector out of the cover art,
+        // then retry both lines with one extra line-height of right margin.
+        var right = Math.Min(image.Width, rois[0].Right + rois[0].Height);
+        if (right <= rois[0].Right) return null;
+        var wider = new[] { bands[0], CvRect.FromLTRB(bands[1].Left, bands[1].Top, right, bands[1].Bottom) };
+        token.ThrowIfCancellationRequested();
+        var wideLines = recognizer.Recognize(image, wider);
+        var recovered = TryResolveWrappedEnglishDiscTitle(original, names, wideLines);
+        if (recovered is not null || wideLines.Count != 2) return recovered;
+
+        // Downsampling the second line's outline can leave a false punctuation
+        // mark at the foot of line one. Read a tighter first line from the
+        // very same frame. Never delete punctuation or infer a missing slot.
+        var inset = Math.Max(1, rois[0].Height / 16);
+        var first = bands[0];
+        if (first.Height <= inset * 2) return null;
+        first.Height -= inset;
+        token.ThrowIfCancellationRequested();
+        var tighter = recognizer.Recognize(image, [first]);
+        return tighter.Count == 1 ? TryResolveWrappedEnglishDiscTitle(original, names, [tighter[0], wideLines[1]]) : null;
     }
 
-    private static OcrResult[] WithDiscTitle(IReadOnlyList<OcrResult> ocr, OcrResult title)
+    internal static OcrResult[] WithDiscTitle(IReadOnlyList<OcrResult> ocr, OcrResult title)
     {
         var copy = ocr.ToArray();
         copy[0] = title;

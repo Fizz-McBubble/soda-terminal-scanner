@@ -89,7 +89,7 @@ public sealed partial class ScanController
         {
             throw VisualPreflightException.Create(
                 "unsupported_display_layout",
-                "游戏客户区不是受支持的 16:9 布局，本次没有继续点击或滚动。",
+                "当前游戏画面比例不适合扫描，本次未点击或滚动。",
                 default,
                 headerDetected: false,
                 headerScore: 0,
@@ -110,7 +110,8 @@ public sealed partial class ScanController
             "listGridRect",
             BuildListGridFallback(window, profile, Math.Max(1, profile.VisibleRows), Math.Max(1, profile.VisibleColumns)));
         var detailPanelRect = window.ToScreenRectangle(profile.Rectangle("detailPanel"));
-        var probeBounds = Rectangle.Union(Rectangle.Union(headerRect, listGridRect), detailPanelRect);
+        var band = WarehouseHeaderLocator.Band(window.ClientScreenRect);
+        var probeBounds = Rectangle.Union(Rectangle.Union(band, listGridRect), detailPanelRect);
         probeBounds = Rectangle.Intersect(window.ClientScreenRect, probeBounds);
         var driveDiscOffset = window.ToScreenPoint(profile.Point("driveDiscOffset"));
         var driveDiscStepNormalized = profile.Point("driveDiscStep");
@@ -136,7 +137,8 @@ public sealed partial class ScanController
             var localDetailPanelRect = ToLocalRectangle(detailPanelRect, probeBounds, frame.Size);
             observedHeader = null;
             lastHeader = lastHealth.Passed
-                ? ReadWarehouseHeader(frame, localHeaderRect, inventoryRecognizer, warehousePolicy, scanLog,
+                ? ProbeWarehouseHeader(frame, ToLocalRectangle(band, probeBounds, frame.Size),
+                    localHeaderRect, inventoryRecognizer, warehousePolicy, scanLog.Write,
                     header => observedHeader = header)
                 : new WarehouseHeaderProbeResult(false, 0, 4, 0, null, null, false, string.Empty);
             lastStructure = lastHealth.Passed

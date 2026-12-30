@@ -245,11 +245,26 @@ public sealed partial class ScanController
                             scanLog.WriteEvent("OCR_WRAPPED_TITLE_ACCEPTED", $"index={capture.Index}, engine=ppocrv6, bandCount=2, slot={wrappedTitle.Slot}");
                         }
 
-                        var export = cleaner.Clean(capture.Index, capture.Rarity, parseOcr);
+                        DriveDiscExport export;
+                        string[]? splitMain = null;
+                        try
+                        {
+                            export = cleaner.Clean(capture.Index, capture.Rarity, parseOcr);
+                        }
+                        catch (DriveDiscPartialParseException problem) when (recognizer is PpOcrV6ProcessRecognizer)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            var retry = RereadEnglishFixedMain(problem.Diagnostic, parseOcr, roisByCapture[i][2],
+                                halves => recognizer.Recognize(capture.Image, halves));
+                            if (retry is null) throw;
+                            token.ThrowIfCancellationRequested();
+                            export = cleaner.Clean(capture.Index, capture.Rarity, retry);
+                            splitMain = [retry[2].Text, retry[3].Text];
+                        }
                         KeepRawDiscTitle(export, ocr, wrappedTitle);
                         var r4Record = options.OcrEngine == OcrEngine.PpOcrV6
                             ? new R4ScanRecord(capture.Index, export, ocr.ToArray(), evidenceByCapture[i].DetailPath, evidenceByCapture[i].DetailHash, evidenceByCapture[i].CardPath, capture.LockEvidence.Result)
-                                { WrappedTitle = wrappedTitle }
+                                { WrappedTitle = wrappedTitle, SplitMain = splitMain }
                             : null;
                         TryWriteFastOcrAssist(fastOcrAssistRecorder, assistPlan, ocr, scanLog);
                         TryWriteOcrShadowDataset(shadowDataset, capture, ocr, export, scanLog);

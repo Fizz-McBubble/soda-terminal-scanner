@@ -28,6 +28,27 @@ public sealed class ScanSessionDiagnostics
     public int ValueDeltaPct { get; init; }
 }
 
+// This is the render client at startup, never a screen resolution, window
+// title, monitor identifier, process name or an account attribute.
+internal sealed record ScanWindowObservation(string ClientKind, string Mode, int Width, int Height, int Dpi)
+{
+    internal static ScanWindowObservation From(GameWindow target) =>
+        new(target.IsCloud ? "cloud" : "local", target.WindowMode,
+            target.ClientScreenRect.Width, target.ClientScreenRect.Height, target.Dpi);
+
+    internal string ProgressLine => FormattableString.Invariant(
+        $"SCAN_WINDOW clientKind={ClientKind} windowMode={Mode} clientWidth={Width} clientHeight={Height} dpi={Dpi}");
+
+    internal IReadOnlyDictionary<string, object?> Fields => new Dictionary<string, object?>
+    {
+        ["clientKind"] = ClientKind,
+        ["windowMode"] = Mode,
+        ["clientWidth"] = Width,
+        ["clientHeight"] = Height,
+        ["dpi"] = Dpi,
+    };
+}
+
 internal static class ScanDiagnosticDetails
 {
     public static IReadOnlyDictionary<string, object?> Session(ScanSessionDiagnostics diagnostics)

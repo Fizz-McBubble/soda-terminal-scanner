@@ -22,6 +22,7 @@ internal sealed record R4ScanRecord(
     DriveDiscParseDiagnostic? ParseDiagnostic = null)
 {
     internal ScanController.WrappedEnglishDiscTitle? WrappedTitle { get; init; }
+    internal IReadOnlyList<string>? SplitMain { get; init; }
 }
 
 internal static partial class R4StagingWriter
@@ -284,19 +285,34 @@ internal static partial class R4StagingWriter
         foreach (var issue in subMappingIssues)
             (parserRoot is not null ? cascadingIssues : rootIssues).Add(issue);
 
-        var issues = CombineRootAndCascadingIssues(rootIssues, cascadingIssues);
+        // Partial parses bypass final slot validation. Zero means unread, never slot zero.
         var inferredSlot = export?.Slot ?? record.ParseDiagnostic?.Slot;
+        if (inferredSlot is not (>= 1 and <= 6))
+        {
+            if (inferredSlot.HasValue) rootIssues.Add(new R4Issue("slot", "missing_slot", "缺少有效号位。"));
+            inferredSlot = null;
+        }
+        var slotFromMain = inferredSlot is not null && export?.Slot == inferredSlot && recovered is null &&
+            !(rawSet.Text ?? "").Normalize(NormalizationForm.FormKC).Any(c => c is >= '1' and <= '6');
+        var issues = CombineRootAndCascadingIssues(rootIssues, cascadingIssues);
         var parserEvidence = ParserEvidence(record.ParseDiagnostic, parserRoot);
 
         var sourceIdentity = $"sha256:{record.VisualDetailHash}:{record.Sequence:D4}";
         var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sourceIdentity))).ToLowerInvariant()[..24];
         var fields = new Dictionary<string, object?>
         {
-            ["setName"] = Field(rawSet.Text, set?.Name, set is null ? "low" : "high", nameMatch.Rule,
+            ["setName"] = Field(rawSet.Text ?? "", set?.Name, set is null ? "low" : "high", nameMatch.Rule,
                 recovered?.Evidence, recovered is null ? "upstream-detail-roi" : "ppocrv6-wrapped-title-rois"),
-            ["slot"] = Field(inferredSlot?.ToString(CultureInfo.InvariantCulture) ?? "", inferredSlot, inferredSlot is null ? "low" : "high", inferredSlot == export?.Slot ? "upstream_slot_pattern" : "ppocrv6_domain_diagnostic"),
+            ["slot"] = slotFromMain
+                ? Field("", inferredSlot, "high", "unique_main_stat_slot", [mainKey ?? ""])
+                : Field(inferredSlot?.ToString(CultureInfo.InvariantCulture) ?? "", inferredSlot,
+                    inferredSlot is null ? "low" : "high",
+                    inferredSlot is not null && inferredSlot == export?.Slot ? "upstream_slot_pattern" : "ppocrv6_domain_diagnostic"),
             ["level"] = Field(record.Ocr.ElementAtOrDefault(1).Text, export?.Level, export is null ? "low" : "high", "rarity_level_pattern"),
-            ["mainStat"] = Field(record.Ocr.ElementAtOrDefault(2).Text, mainKey, mainKey is null ? "low" : "high", "exact_stat_catalog", parserRoot?.Field == "mainStat" ? parserEvidence : null),
+            ["mainStat"] = record.SplitMain is { } halves
+                ? Field(record.Ocr[2].Text, mainKey, "high", "fixed_main_split_read", halves, "ppocrv6-main-row-halves")
+                : Field(record.Ocr.ElementAtOrDefault(2).Text, mainKey, mainKey is null ? "low" : "high",
+                    "exact_stat_catalog", parserRoot?.Field == "mainStat" ? parserEvidence : null),
             ["lockState"] = Field(
                 $"card={record.LockEvidence.Card.Ratio:F4};detail={record.LockEvidence.Detail.Ratio:F4}",
                 record.LockEvidence.Value is null ? "unknown" : record.LockEvidence.Value,

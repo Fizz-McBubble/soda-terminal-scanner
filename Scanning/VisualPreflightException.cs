@@ -31,7 +31,7 @@ public sealed class VisualPreflightException : InvalidOperationException, IScann
     {
         "capture_failed" => "请保持游戏可见且未最小化，并关闭遮挡窗口后重试。",
         "inventory_screen_unreadable" => "已检测到部分仓库特征，但未达到联合确认条件；请检查驱动仓库标题和完整列表是否可见后重试。",
-        "unsupported_display_layout" => "云·绝区零请使用全屏、大尺寸窗口或窗口模式，关闭云端面板并完整显示驱动仓库；本机版请使用受支持的 16:9 分辨率。",
+        "unsupported_display_layout" => "本地版请在游戏中选择 16:9 画面，例如 1920×1080 或 1280×720。云绝请收起云端面板，尝试大尺寸窗口或窗口。",
         _ => "请将游戏文本设为简体中文或英文，打开背包中的驱动盘页面，待完整列表加载后重试。"
     };
     public bool Retryable => true;
@@ -127,7 +127,8 @@ internal sealed class ScanSessionDiagnosticException : InvalidOperationException
     public ScanSessionDiagnosticException(
         Exception innerException,
         ScanSessionDiagnostics? diagnostics,
-        ScanTerminalSnapshot terminalSnapshot)
+        ScanTerminalSnapshot terminalSnapshot,
+        ScanWindowObservation? observedWindow = null)
         : base(innerException.Message, innerException)
     {
         var scannerFailure = innerException as IScannerFailureException;
@@ -143,6 +144,9 @@ internal sealed class ScanSessionDiagnosticException : InvalidOperationException
         DiagnosticDetails = ScanDiagnosticDetails.Merge(
             ScanDiagnosticDetails.Merge(original, session),
             ScanDiagnosticDetails.Terminal(terminalSnapshot));
+        // Never diagnose a replacement window from the old surface.
+        if (observedWindow is not null && Code != "window_geometry_changed")
+            DiagnosticDetails = ScanDiagnosticDetails.Merge(DiagnosticDetails, observedWindow.Fields);
         TerminalSnapshot = terminalSnapshot;
     }
 

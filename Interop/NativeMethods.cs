@@ -184,7 +184,8 @@ internal static partial class NativeMethods
 
     public static bool TryActivateForegroundWindow(IntPtr hWnd)
     {
-        ShowWindow(hWnd, SwRestore);
+        // SW_RESTORE also unmaximizes an already visible game.
+        if (IsIconic(hWnd)) ShowWindow(hWnd, SwRestore);
         if (GetForegroundWindow() == hWnd)
         {
             return true;

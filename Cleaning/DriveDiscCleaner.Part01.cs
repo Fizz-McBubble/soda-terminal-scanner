@@ -141,12 +141,18 @@ public sealed partial class DriveDiscCleaner
     private static bool HasStatLabel(string value) =>
         StringMatcher.SimplifyChinese(value, keepChineseAndDigits: true).Any(character => !char.IsDigit(character));
 
+    // The English set heading may land in the fourth row of a three-stat disc.
+    // OCR is free to omit its space. Never discard a paired number or a later stat.
+    private static bool IsEnglishSetHeading(string text) =>
+        Regex.IsMatch(text.Normalize(NormalizationForm.FormKC), @"^\s*set\s*effects?\s*:?\s*$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     private static bool IsSetEffectText(string text)
     {
         var simplified = StringMatcher.SimplifyChinese(text, keepChineseAndDigits: true);
         return simplified.Contains("套装", StringComparison.Ordinal)
             || simplified.Contains("效果", StringComparison.Ordinal)
-            || Regex.IsMatch(text, @"^\s*(?:[24]\s*[-–]?\s*(?:piece|pc)\b|set effects?\b)",
+            || Regex.IsMatch(text, @"^\s*[24]\s*[-–]?\s*(?:piece|pc)\b",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
@@ -166,7 +172,9 @@ public sealed partial class DriveDiscCleaner
         var percentKey = $"{stat}%";
         var forceMainPercent = mainStat && slot >= 4 && stat is "生命值" or "攻击力" or "防御力";
 
-        if (forceMainPercent || token.Contains('%') || !source.ContainsKey(stat))
+        // A fixed-slot number must not validate a variable-slot percentage.
+        if (forceMainPercent) return [percentKey];
+        if (token.Contains('%') || !source.ContainsKey(stat))
         {
             keys.Add(percentKey);
         }

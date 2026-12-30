@@ -31,7 +31,7 @@ internal static partial class Program
                 var path = context.Request.Url?.AbsolutePath ?? "/";
                 if (context.Request.HttpMethod == "GET" && (path == "/" || path == "/identity"))
                 {
-                    await JsonAsync(context.Response, 200, new JsonObject { ["service"] = ServiceName, ["version"] = HelperVersion, ["installerVersion"] = ScannerInstallerIdentity.ReadVersion(), ["protocolVersion"] = ProtocolVersion, ["transport"] = "direct-fork-http", ["accountWriteEnabled"] = false, ["importAccess"] = false, ["capabilities"] = new JsonArray("incremental_prefix") }, token);
+                    await JsonAsync(context.Response, 200, new JsonObject { ["service"] = ServiceName, ["version"] = HelperVersion, ["installerVersion"] = ScannerInstallerIdentity.ReadVersion(), ["protocolVersion"] = ProtocolVersion, ["transport"] = "direct-fork-http", ["accountWriteEnabled"] = false, ["importAccess"] = false, ["capabilities"] = new JsonArray("incremental_prefix", "idle_exit", "scan_escape") }, token);
                     return;
                 }
                 if (context.Request.HttpMethod == "POST" && path == "/token")
@@ -46,6 +46,7 @@ internal static partial class Program
                     // The player already initiated pairing on the trusted site. Keep the
                     // exact-origin gate and short-lived token without a second Windows dialog.
                     var issued = _pairings.Issue(origin!, DateTimeOffset.UtcNow);
+                    _lifetime.Idle.Paired(issued);
                     await JsonAsync(context.Response, 200, new JsonObject { ["token"] = issued }, token);
                     return;
                 }
@@ -60,14 +61,20 @@ internal static partial class Program
                     return;
                 }
 
+                var owner = context.Request.Headers["X-Soda-Scanner-Token"]!;
                 if (context.Request.HttpMethod == "POST" && path == "/api/revoke")
                 {
-                    _pairings.Revoke(context.Request.Headers["X-Soda-Scanner-Token"]);
+                    _pairings.Revoke(owner);
                     lock (_gate)
                     {
-                        foreach (var client in _eventClients) try { client.Close(); } catch { }
-                        _eventClients.Clear();
-                        _eventWriteGates.Clear();
+                        _lifetime.Idle.Finish(owner);
+                        foreach (var (client, session) in _eventClients)
+                        {
+                            if (session != owner) continue;
+                            _eventClients.Remove(client);
+                            _eventWriteGates.Remove(client);
+                            try { client.Close(); } catch { }
+                        }
                     }
                     await JsonAsync(context.Response, 200, new JsonObject { ["revoked"] = true }, token);
                     return;
@@ -89,7 +96,7 @@ internal static partial class Program
                     context.Response.ContentType = "text/event-stream";
                     context.Response.Headers["Cache-Control"] = "no-store";
                     context.Response.SendChunked = true;
-                    lock (_gate) _eventClients.Add(context.Response);
+                    lock (_gate) _eventClients.Add(context.Response, owner);
                     await EventAsync(context.Response, Snapshot(), token);
                     return;
                 }
@@ -97,6 +104,7 @@ internal static partial class Program
                 {
                     await _initialization.WaitAsync(token);
                     RefreshRuntime();
+                    _lifetime.Idle.Paired(owner);
                     await NodeAsync(context.Response, 200, Snapshot(), token);
                     return;
                 }
@@ -107,7 +115,7 @@ internal static partial class Program
                     {
                         stopped = _markRoot is not null && _jobs.IsBusy &&
                             path == "/api/marks/stop/" + _snapshot["discMarks"]?["id"]?.GetValue<string>();
-                        if (stopped) StopDirectFork();
+                        if (stopped) { StopDirectFork(); _lifetime.Stop(owner); }
                     }
                     await JsonAsync(context.Response, stopped ? 200 : 409, new JsonObject { ["stopped"] = stopped }, token);
                     return;
@@ -136,7 +144,7 @@ internal static partial class Program
                         return;
                     }
                     await _initialization.WaitAsync(token);
-                    StartDirectFork(maxItems);
+                    StartDirectFork(owner, maxItems);
                     await NodeAsync(context.Response, 202, Snapshot(), token);
                     return;
                 }
@@ -144,6 +152,7 @@ internal static partial class Program
                 {
                     await _initialization.WaitAsync(token);
                     StopDirectFork();
+                    _lifetime.Stop(owner);
                     await NodeAsync(context.Response, 200, Snapshot(), token);
                     return;
                 }
@@ -156,6 +165,9 @@ internal static partial class Program
                         return;
                     }
                     await JsonAsync(context.Response, 200, new JsonObject { ["resultFileHandle"] = current.Handle, ["resultStatus"] = current.Status, ["accountWriteEnabled"] = false, ["importAccess"] = false, ["preflight"] = "not_run", ["arm"] = "not_run", ["import"] = "not_run" }, token);
+                    lock (_gate)
+                        if (_resultHandle == current.Handle && _resultPath == current.Path)
+                            _lifetime.Offered();
                     return;
                 }
                 var match = Regex.Match(path, "^/api/result/([^/]+)(?:/evidence/([^/]+)(?:/(detail|card))?)?$");
@@ -170,7 +182,10 @@ internal static partial class Program
                     }
                     if (!match.Groups[2].Success)
                     {
-                        await NodeAsync(context.Response, 200, BrowserScopedStaging(current), token);
+                        var staging = BrowserScopedStaging(current);
+                        var review = ScannerHostLifetime.NeedsEvidence(current.Status, staging["items"]!.AsArray());
+                        await NodeAsync(context.Response, 200, staging, token);
+                        ResultDelivered(current, owner, review);
                         return;
                     }
                     var itemId = Uri.UnescapeDataString(match.Groups[2].Value);
@@ -180,9 +195,11 @@ internal static partial class Program
                         var encodedHandle = Uri.EscapeDataString(handle);
                         var encodedItem = Uri.EscapeDataString(itemId);
                         await JsonAsync(context.Response, 200, new JsonObject { ["availability"] = "available", ["detailSrc"] = $"/api/result/{encodedHandle}/evidence/{encodedItem}/detail", ["cardSrc"] = $"/api/result/{encodedHandle}/evidence/{encodedItem}/card", ["visualDetailHash"] = item["evidence"]?["visualDetailHash"]?.GetValue<string>() ?? "" }, token);
+                        ResultDelivered(current, owner, true);
                         return;
                     }
                     await EvidenceAsync(context.Response, current, itemId, match.Groups[3].Value, token);
+                    ResultDelivered(current, owner, true);
                     return;
                 }
                 await JsonAsync(context.Response, 404, new JsonObject { ["error"] = "not_found" }, token);
@@ -212,6 +229,13 @@ internal static partial class Program
         }
 
         private sealed record CompletedResult(string Path, string Handle, string EvidenceRoot, string Status);
+
+        private void ResultDelivered(CompletedResult current, string owner, bool review)
+        {
+            lock (_gate)
+                if (_resultHandle == current.Handle && _resultPath == current.Path)
+                    _lifetime.Delivered(owner, review);
+        }
 
         private CompletedResult? CaptureResult()
         {
@@ -260,12 +284,13 @@ internal static partial class Program
         {
             HttpListenerResponse[] clients;
             JsonObject snapshot;
-            lock (_gate) { clients = [.. _eventClients]; snapshot = Snapshot(); }
+            lock (_gate) { clients = [.. _eventClients.Keys]; snapshot = Snapshot(); }
             foreach (var response in clients) _ = SendEventAsync(response, snapshot);
         }
 
         private async Task SendEventAsync(HttpListenerResponse response, JsonNode snapshot)
         {
+            if (!_lifetime.Idle.TryEnter()) return;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             try { await EventAsync(response, snapshot, timeout.Token); }
             catch
@@ -273,6 +298,7 @@ internal static partial class Program
                 lock (_gate) { _eventClients.Remove(response); _eventWriteGates.Remove(response); }
                 try { response.Close(); } catch { }
             }
+            finally { _lifetime.Idle.Leave(); }
         }
 
         private async Task SendHeartbeatsAsync(CancellationToken token)
@@ -283,7 +309,7 @@ internal static partial class Program
                 while (await timer.WaitForNextTickAsync(token))
                 {
                     HttpListenerResponse[] clients;
-                    lock (_gate) clients = [.. _eventClients];
+                    lock (_gate) clients = [.. _eventClients.Keys];
                     foreach (var response in clients) _ = SendHeartbeatAsync(response, token);
                 }
             }

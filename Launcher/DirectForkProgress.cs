@@ -35,6 +35,22 @@ internal static class DirectForkProgress
         return reader.ReadToEnd();
     }
 
+    private static string ExplainGeometry(JsonObject diagnostics)
+    {
+        var evidence = diagnostics["evidence"];
+        var env = diagnostics["environment"];
+        var size = env?["width"] is { } width && env["height"] is { } height ? $"（{width}×{height}）" : "";
+        if (evidence?["geometryFailure"]?.ToString() != "client_size_unsupported")
+            return $"未能定位驱动盘详情{size}。请保持当前显示模式，更新画面扫描并完整显示驱动仓库后重试。";
+        var action = evidence["clientKind"]?.ToString() switch
+        {
+            "cloud" => "请收起云端面板，尝试大尺寸窗口或窗口后重试。",
+            "local" => "全屏或窗口均可。请在游戏中选择 16:9 画面，例如 1920×1080 或 1280×720。",
+            _ => "请打开画面扫描指南，按本地版或云绝的说明调整游戏画面。"
+        };
+        return $"当前游戏画面尺寸不兼容{size}。{action}";
+    }
+
     // Reuses established native log counters; no observed total means unknown.
     internal static JsonObject? Read(string log, string? terminalJson, int? previousTotal, int maxItems = 0)
     {
@@ -52,6 +68,9 @@ internal static class DirectForkProgress
         {
             using var terminal = JsonDocument.Parse(terminalJson);
             var result = terminal.RootElement;
+            // MonitorAsync verifies exit and task identity before acknowledging
+            // Esc. Avoid emitting a transient scanner failure while it exits.
+            if (DirectForkTaskOutput.IsEscapeStop(result)) return null;
             if (!result.GetProperty("Success").GetBoolean())
             {
                 // A visited cell may still be waiting for OCR. At failure the UI
@@ -71,7 +90,7 @@ internal static class DirectForkProgress
                     "game_window_not_visible" => "游戏窗口不可见。请恢复窗口，完整显示驱动仓库后重新扫描。",
                     "window_geometry_changed" => "游戏窗口位置、大小或显示缩放发生变化。请将窗口放好并保持大小不变，再重新扫描。",
                     "input_position_failed" => "鼠标未能移动到目标位置，已停止扫描。请保持游戏可见且位于前台，然后重新扫描。",
-                    "ppocrv6_detail_geometry_incompatible" => "当前游戏画面尺寸不兼容。云绝仅有全屏、大尺寸窗口、窗口三种模式，请关闭云端面板后重试；本机版请按扫描指南设置画面。仍失败时请反馈此问题。",
+                    "ppocrv6_detail_geometry_incompatible" => ExplainGeometry(diagnostics),
                     "game_window_ambiguous" => "检测到多个游戏窗口。请将本次要扫描的驱动仓库切到前台后重试。",
                     "warehouse_context_lost" => "暂时无法确认驱动仓库画面。请关闭遮挡并保持游戏在前台，再重新扫描。",
                     "duplicate_guard" => "连续读到相同驱动盘，但无法确认已切换到下一张，扫描已保护性停止。本次结果未进入正式导入；保持驱动仓库在前台重试，若再次停止请反馈此问题。",
@@ -153,6 +172,11 @@ internal static partial class Program
                     var recordedRoot = terminal.GetProperty("OutputDirectory").GetString();
                     if (string.IsNullOrWhiteSpace(recordedRoot) || !string.Equals(Path.GetFullPath(recordedRoot), Path.GetFullPath(scanDirectory), StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("recovered_scan_identity_mismatch");
+                    // An intentional stop has no batch to recover. Do not revive
+                    // an older result, replay Esc or hide runtime repair errors.
+                    if (DirectForkTaskOutput.IsEscapeStop(terminal) &&
+                        Directory.GetParent(scanDirectory) is { } parent &&
+                        DirectForkTaskOutput.MatchesTerminal(parent.FullName, terminal)) return;
                     if (terminal.TryGetProperty("Completed", out _)) recoveryProgress = DirectForkProgress.Read(log, terminalJson, null);
                     lock (_gate)
                     {
@@ -160,7 +184,8 @@ internal static partial class Program
                         DirectForkDiagnostics.Merge(report, DirectForkDiagnostics.Read(log, terminalJson, null));
                         _snapshot["diagnostics"] = report;
                     }
-                    if (!terminal.GetProperty("Success").GetBoolean() || terminal.GetProperty("Failed").GetInt32() != 0 ||
+                    if (DirectForkTaskOutput.IsCancellation(terminal) ||
+                        !terminal.GetProperty("Success").GetBoolean() || terminal.GetProperty("Failed").GetInt32() != 0 ||
                         terminal.GetProperty("Status").GetString() != "completed")
                         throw new InvalidDataException("recovered_scan_not_completed");
                     if (!File.Exists(staging)) throw new InvalidDataException("recovered_scan_staging_missing");
@@ -219,9 +244,11 @@ internal static partial class Program
             var batchId = root["batch"]?["id"]?.GetValue<string>() ?? throw new InvalidDataException("result_batch_id_missing");
             void Commit()
             {
+                _snapshot.Remove("stopReason");
                 _resultPath = staging;
                 _evidenceRoot = evidenceRoot;
                 _resultHandle = $"r21:{batchId}";
+                _lifetime.Ready();
                 _snapshot["state"] = "completed";
                 _snapshot["permission"] = "granted";
                 if (_snapshot["diagnostics"] is JsonObject report) DirectForkDiagnostics.Finish(report, "completed", "none", job is not null ? DiagnosticElapsedMilliseconds() : null);

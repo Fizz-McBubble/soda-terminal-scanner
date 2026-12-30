@@ -77,11 +77,13 @@ internal sealed class PpOcrV6CaptureGeometryContract
 
         throw new ScannerFailureException(
             "ppocrv6_detail_geometry_incompatible",
-            "游戏窗口尺寸不兼容",
-            $"当前游戏窗口为 {clientSize.Width}×{clientSize.Height}，暂不支持扫描。",
-            isCloud
-                ? "云·绝区零只有全屏、大尺寸窗口、窗口三种显示模式。请完整显示驱动仓库并关闭云端面板后重试；若仍提示尺寸不兼容，请反馈此问题。"
-                : $"请在本机绝区零的全屏或窗口模式中选择 16:9 分辨率（1280×720 至 3840×2160）；推荐 {_referenceClient.Width}×{_referenceClient.Height}，再重新扫描。",
+            !profileMatches || clientSupported ? "未能定位驱动盘详情" : "游戏窗口尺寸不兼容",
+            $"当前游戏画面为 {clientSize.Width}×{clientSize.Height}，本次未点击或滚动。",
+            !profileMatches || clientSupported
+                ? "请保持当前显示模式，确认画面扫描已更新，并完整显示驱动仓库后重试。"
+                : isCloud
+                    ? "云·绝区零可选全屏、大尺寸窗口、窗口。请收起云端面板，尝试大尺寸窗口或窗口后重试。"
+                    : "全屏或窗口均可。请在游戏显示设置中选择 16:9 分辨率，如 1920×1080 或 1280×720，再回到驱动仓库重试。",
             new Dictionary<string, object?>
             {
                 ["geometryFailure"] = !profileMatches ? "profile_mismatch" : !clientSupported ? "client_size_unsupported"

@@ -90,6 +90,7 @@ internal static partial class DirectForkDiagnostics
                 : detail.Contains("StalePanel", StringComparison.Ordinal) ? "panel_capture_timeout"
                 : log.Contains("OCR worker failed:", StringComparison.Ordinal) ? "ocr_worker_failed"
                 : outcome == "completed" ? "none" : "scanner_failure";
+            if (DirectForkTaskOutput.IsEscapeStop(result)) code = "none";
         }
         var environment = new JsonObject();
         foreach (var (key, source) in new[] { ("width", "clientWidth"), ("height", "clientHeight"), ("dpi", "dpi") })
@@ -101,6 +102,19 @@ internal static partial class DirectForkDiagnostics
         var capture = Token(log, "captureModeActive|captureMode").ToLowerInvariant();
         if (capture is "gdi" or "dxgi") environment["captureMode"] = capture;
         var evidence = ReadFailureEvidence(log, code, terminalDetails, environment);
+        // Live progress has no terminal payload yet. Only read the fixed
+        // startup record from this job. The terminal owns its own evidence.
+        if (terminalJson is null)
+        {
+            var startup = Regex.Match(log,
+                @"(?m)^\[[0-9:. /-]{19,25}\] SCAN_WINDOW clientKind=(local|cloud) windowMode=([a-z_]{1,24}) clientWidth=\d{1,5} clientHeight=\d{1,5} dpi=\d{1,4}\r?$");
+            if (startup.Success && Contract["evidenceEnums"]!["windowMode"]!.AsArray()
+                .Any(mode => mode!.GetValue<string>() == startup.Groups[2].Value))
+            {
+                evidence["clientKind"] = startup.Groups[1].Value;
+                evidence["windowMode"] = startup.Groups[2].Value;
+            }
+        }
         var stage = Stage(code);
         return new JsonObject { ["outcome"] = outcome, ["code"] = code, ["stage"] = stage,
             ["counts"] = counts, ["durationMs"] = Duration(log), ["environment"] = environment, ["evidence"] = evidence };
@@ -175,19 +189,18 @@ internal static partial class Program
             _snapshot["diagnostics"] = report;
         }
 
-        private bool BeginDiagnosticAttempt(long job) => _jobs.Publish(job, () =>
+        private bool BeginDiagnosticAttempt(long job) => _jobs.Publish(job, () => InitializeAttempt(DirectForkDiagnostics.Create()));
+
+        private void InitializeAttempt(JsonObject report)
         {
             _diagnosticStartedTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
-            _snapshot["diagnostics"] = DirectForkDiagnostics.Create();
+            _snapshot["diagnostics"] = report;
+            ClearScanResult();
             _snapshot["state"] = "checking";
-            _snapshot["summary"] = null;
             _snapshot["progress"] = null;
             _snapshot["error"] = null;
-            _resultPath = null;
-            _resultHandle = null;
-            _evidenceRoot = null;
             Publish();
-        });
+        }
 
         private double? DiagnosticElapsedMilliseconds() => _diagnosticStartedTimestamp is long started
             ? System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds : null;

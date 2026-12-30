@@ -160,9 +160,9 @@ static partial class Program
             Console.WriteLine($"result_file={resultFile}");
             return runResult.Success ? 0 : 1;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException cancellation)
         {
-            var resultFile = WriteScanRunResult(new ScanRunResult
+            var resultFile = WriteScanRunResult(cancellation is ForegroundScanStoppedException stopped ? stopped.Result : new ScanRunResult
             {
                 Success = false,
                 Status = "canceled",

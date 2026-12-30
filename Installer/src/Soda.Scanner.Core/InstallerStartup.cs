@@ -13,6 +13,8 @@ public static class InstallerStartup
         if (pointer?.Version == ScannerConstants.LockedRuntimeVersion) return ScannerConstants.DisplayVersion;
         if (pointer?.Version == LegacyRuntimeCatalog.Published144Version) return "1.4.4";
         if (pointer?.Version == LegacyRuntimeCatalog.Published150Version) return "1.5.0";
+        if (pointer?.Version == LegacyRuntimeCatalog.Published151Version) return "1.5.1";
+        if (pointer?.Version == LegacyRuntimeCatalog.Candidate152Version) return "1.5.2";
         if (pointer?.Version == LegacyRuntimeCatalog.Candidate149Version) return "1.4.9";
         if (pointer?.Version == LegacyRuntimeCatalog.Published148Version) return "1.4.8";
         if (pointer?.Version == LegacyRuntimeCatalog.Published147Version) return "1.4.7";

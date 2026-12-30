@@ -6,13 +6,42 @@ namespace ZZZScannerNext.Scanning;
 
 public sealed partial class ScanController
 {
+    // All crops for a probe use the same frame. Only the selected result may
+    // contribute to the independent-frame count consensus below.
+    internal static WarehouseHeaderProbeResult ProbeWarehouseHeader(
+        Bitmap source, Rectangle band, Rectangle fixedRect, IOcrRecognizer recognizer,
+        WarehousePreflightPolicy policy, Action<string> write, Action<WarehouseHeaderProbeResult>? observe = null)
+    {
+        var located = WarehouseHeaderLocator.Locate(source, band);
+        WarehouseHeaderProbeResult? best = null;
+        if (!located.IsEmpty)
+        {
+            best = ReadWarehouseHeader(source, located, recognizer, policy, write);
+            if (best.Value.HeaderDetected && best.Value.InventoryCountDetected)
+            {
+                observe?.Invoke(best.Value);
+                return best.Value;
+            }
+        }
+        var original = ReadWarehouseHeader(source, fixedRect, recognizer, policy, write);
+        var selected = best.HasValue ? WarehousePreflightEvaluator.ChooseHeaderResult(original, best.Value) : original;
+        if (!selected.InventoryCountDetected || !selected.HeaderDetected)
+        {
+            var wide = WiderInventoryCountRect(fixedRect, band);
+            if (wide.Width > fixedRect.Width && wide != located)
+                selected = WarehousePreflightEvaluator.ChooseHeaderResult(selected,
+                    ReadWarehouseHeader(source, wide, recognizer, policy, write));
+        }
+        if (!string.IsNullOrEmpty(selected.NormalizedText)) observe?.Invoke(selected);
+        return selected;
+    }
+
     private static WarehouseHeaderProbeResult ReadWarehouseHeader(
         Bitmap source,
         Rectangle headerRect,
         IOcrRecognizer recognizer,
         WarehousePreflightPolicy policy,
-        ScanLog scanLog,
-        Action<WarehouseHeaderProbeResult>? observeHeader = null)
+        Action<string> write)
     {
         headerRect = ClampRectangle(headerRect, source.Size);
         if (headerRect.IsEmpty)
@@ -27,10 +56,9 @@ public sealed partial class ScanController
             var raw = rawOcr.Count > 0
                 ? WarehousePreflightEvaluator.EvaluateHeader(rawOcr[0].Text, rawOcr[0].Score, policy)
                 : WarehousePreflightEvaluator.EvaluateHeader(string.Empty, 0, policy);
-            if (rawOcr.Count > 0) observeHeader?.Invoke(raw);
             if (raw.HeaderDetected && raw.InventoryCountDetected)
             {
-                scanLog.Write($"Warehouse header OCR raw accepted. text='{SanitizeLogValue(raw.NormalizedText)}', confidence={raw.Confidence:F3}, headerScore={raw.HeaderScore}, inventoryCountDetected=True.");
+                write($"Warehouse header OCR raw accepted. text='{SanitizeLogValue(raw.NormalizedText)}', confidence={raw.Confidence:F3}, headerScore={raw.HeaderScore}, inventoryCountDetected=True.");
                 return raw;
             }
 
@@ -40,21 +68,19 @@ public sealed partial class ScanController
                 ? WarehousePreflightEvaluator.EvaluateHeader(normalizedOcr[0].Text, normalizedOcr[0].Score, policy, usedNormalizedImage: true)
                 : WarehousePreflightEvaluator.EvaluateHeader(string.Empty, 0, policy, usedNormalizedImage: true);
             var selected = WarehousePreflightEvaluator.ChooseHeaderResult(raw, normalized);
-            if (selected.UsedNormalizedImage ? normalizedOcr.Count > 0 : rawOcr.Count > 0)
-                observeHeader?.Invoke(selected);
-            scanLog.Write($"Warehouse header OCR evaluated. rawText='{SanitizeLogValue(raw.NormalizedText)}', rawConfidence={raw.Confidence:F3}, normalizedText='{SanitizeLogValue(normalized.NormalizedText)}', normalizedConfidence={normalized.Confidence:F3}, selected={(selected.UsedNormalizedImage ? "normalized" : "raw")}, headerDetected={selected.HeaderDetected}, headerScore={selected.HeaderScore}, inventoryCountDetected={selected.InventoryCountDetected}.");
+            write($"Warehouse header OCR evaluated. rawText='{SanitizeLogValue(raw.NormalizedText)}', rawConfidence={raw.Confidence:F3}, normalizedText='{SanitizeLogValue(normalized.NormalizedText)}', normalizedConfidence={normalized.Confidence:F3}, selected={(selected.UsedNormalizedImage ? "normalized" : "raw")}, headerDetected={selected.HeaderDetected}, headerScore={selected.HeaderScore}, inventoryCountDetected={selected.InventoryCountDetected}.");
             return selected;
         }
         catch (Exception ex)
         {
-            scanLog.Write($"Warehouse header OCR exception: {ex.GetType().Name}: {SanitizeLogValue(ex.Message)}");
+            write($"Warehouse header OCR exception: {ex.GetType().Name}: {SanitizeLogValue(ex.Message)}");
             return new WarehouseHeaderProbeResult(false, 0, 4, 0, null, null, false, string.Empty);
         }
     }
 
     internal static Rectangle WiderInventoryCountRect(Rectangle header, Rectangle client) =>
         Rectangle.Intersect(client, new Rectangle(header.X, header.Y,
-            header.Width + (int)Math.Ceiling(96d * client.Width / 1920), header.Height));
+            header.Width + (int)Math.Ceiling(96d * header.Width / 265), header.Height));
 
     private static async Task<InventoryCountConsensusResult> ReadInventoryCountConsensusAsync(
         GameWindow window,
@@ -68,24 +94,16 @@ public sealed partial class ScanController
         var maximumAttempts = Math.Clamp(policy.CountMaximumAttempts, required, 5);
         var poll = TimeSpan.FromMilliseconds(Math.Clamp(policy.PollMilliseconds, 100, 1000));
         var headerRect = window.ToScreenRectangle(profile.Rectangle("inventoryCount"));
+        var band = WarehouseHeaderLocator.Band(window.ClientScreenRect);
         var votes = new Dictionary<(int Current, int Capacity), int>();
         var bestConsensus = 0;
 
         for (var attempt = 1; attempt <= maximumAttempts; attempt++)
         {
             token.ThrowIfCancellationRequested();
-            // A four-digit pair or English title can run past the profile crop.
-            // Both crops must refer to the same frame and yield at most one vote.
-            var wide = WiderInventoryCountRect(headerRect, window.ClientScreenRect);
-            using var headerImage = window.Capture(wide);
-            var result = ReadWarehouseHeader(headerImage, new Rectangle(Point.Empty, headerRect.Size),
-                recognizer, policy, scanLog);
-            if ((!result.InventoryCountDetected || !result.HeaderDetected) && wide.Width > headerRect.Width)
-            {
-                var extended = ReadWarehouseHeader(headerImage, new Rectangle(Point.Empty, wide.Size),
-                    recognizer, policy, scanLog);
-                result = WarehousePreflightEvaluator.ChooseHeaderResult(result, extended);
-            }
+            using var headerImage = window.Capture(band);
+            var result = ProbeWarehouseHeader(headerImage, new Rectangle(Point.Empty, band.Size),
+                ToLocalRectangle(headerRect, band, headerImage.Size), recognizer, policy, scanLog.Write);
             if (result.HeaderDetected && result.InventoryCount is int current && result.InventoryCapacity is int capacity)
             {
                 var key = (current, capacity);
@@ -123,7 +141,7 @@ public sealed partial class ScanController
         var detailRect = window.ToScreenRectangle(profile.Rectangle("detailPanel"));
         var confirmationBounds = Rectangle.Intersect(
             window.ClientScreenRect,
-            Rectangle.Union(Rectangle.Union(headerRect, listGridRect), detailRect));
+            Rectangle.Union(Rectangle.Union(WarehouseHeaderLocator.Band(window.ClientScreenRect), listGridRect), detailRect));
         var driveDiscOffset = window.ToScreenPoint(profile.Point("driveDiscOffset"));
         var driveDiscStepNormalized = profile.Point("driveDiscStep");
         var driveDiscStep = window.ToClientSize(new SizeF(driveDiscStepNormalized.X, driveDiscStepNormalized.Y));
@@ -170,7 +188,8 @@ public sealed partial class ScanController
         using var image = window.Capture(plan.ConfirmationScreenBounds);
         var health = WarehousePreflightEvaluator.EvaluateCaptureHealth(image);
         var header = health.Passed
-            ? ReadWarehouseHeader(image, plan.ConfirmationHeaderRect, recognizer, policy, scanLog)
+            ? ProbeWarehouseHeader(image, ToLocalRectangle(WarehouseHeaderLocator.Band(window.ClientScreenRect),
+                plan.ConfirmationScreenBounds, image.Size), plan.ConfirmationHeaderRect, recognizer, policy, scanLog.Write)
             : default;
         var structure = health.Passed
             ? WarehousePreflightEvaluator.EvaluateStructure(

@@ -8,3 +8,6 @@
 *.jpg binary
 *.jpeg binary
 *.zip binary
+
+Launcher/Resources/scanFeedback.contract.json text eol=lf
+Launcher/scanFeedback.contract.json text eol=lf

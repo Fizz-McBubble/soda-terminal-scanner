@@ -293,7 +293,8 @@ public sealed partial class ScanController
                 // A pulsing card can keep changing its image signature even after
                 // the panel has settled. Only pay for the full grid on this slow path.
                 if (!targetSelectionReady && !preselectedTargetEvidence && expectedTarget is { } target
-                    && targetProof.CanProbe(elapsedMilliseconds, panelChangedFromBaseline, fullPanelReadable,
+                    && targetProof.CanProbe(elapsedMilliseconds, panelChangedFromBaseline,
+                        TargetOutlineProof.HasCompletePanel(roiVisibility, rois.Count, roiCompleteFrames, requiredStableFrames),
                         textCoreStableProbeFrames, requiredStableFrames, tracker.EvidenceGate.Changed))
                 {
                     var bounds = ScrollCell.CaptureBounds(window.ToScreenRectangle(profile.Rectangle("listGridRect")), window.ClientScreenRect);

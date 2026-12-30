@@ -47,29 +47,42 @@ public sealed partial class ScanController
         CapturedFrame image, Rectangle area, Rectangle bounds, Color expected, int tolerance,
         int? maximumCandidateHeight, Rectangle? searchArea = null)
     {
-        var centre = ExtractScrollbarThumbProbe(image, area, bounds, expected, tolerance, maximumCandidateHeight);
-        if (centre.Found && centre.EndY - centre.StartY >= 2) return centre;
-        // Do not relax the colour or the top edge. Recover only a unique,
-        // connected, multi-column thumb within the same track.
+        // A three-pixel fragment in the centre can otherwise become the
+        // reference height for the entire reset, hiding the actual thumb.
+        // The clipped centre can be as short as three pixels at 720p.
+        var minimumHeight = Math.Clamp(5 * bounds.Height / 620, 3, 5);
+        if (maximumCandidateHeight is null)
+        {
+            var centre = ExtractScrollbarThumbProbe(image, area, bounds, expected, tolerance);
+            if (centre.Found && centre.EndY - centre.StartY + 1 >= minimumHeight) return centre;
+        }
+        // During reset inspect the complete strip even when the centre looks
+        // plausible. A second candidate or a single-pixel spur at the top
+        // cannot establish the origin. Keep the same colour and track edge.
         var search = searchArea ?? area;
         var neighbour = ExtractBoundedScrollbarThumbProbe(
-            image, search, search.X - area.X, search.Y - area.Y, expected, tolerance, maximumCandidateHeight ?? bounds.Height - 1);
-        return neighbour.Found && neighbour.EndY - neighbour.StartY >= 4 ? neighbour : default;
+            image, search, search.X - area.X, search.Y - area.Y, expected, tolerance,
+            maximumCandidateHeight ?? bounds.Height - 1, minimumHeight, requireTopSupport: maximumCandidateHeight.HasValue);
+        return neighbour.Found && (neighbour.EndY - neighbour.StartY >= 4 ||
+            maximumCandidateHeight.HasValue && bounds.Contains(neighbour.CenterX, neighbour.CenterY)) ? neighbour : default;
     }
 
-    private static Rectangle ScrollbarProbeBounds(GameWindow window, ScanProfile profile, bool includeThumbEnds = false)
+    private static Rectangle ScrollbarProbeBounds(GameWindow window, ScanProfile profile, bool includeThumbEnds = false) =>
+        ScrollbarProbeBounds(window.ToScreenPoint(profile.Point("scrollBarTop")),
+            window.ToScreenPoint(profile.Point("scrollBarBottom")), window.ClientScreenRect, includeThumbEnds);
+
+    internal static Rectangle ScrollbarProbeBounds(Point top, Point bottom, Rectangle client, bool includeThumbEnds)
     {
-        var top = window.ToScreenPoint(profile.Point("scrollBarTop"));
-        var bottom = window.ToScreenPoint(profile.Point("scrollBarBottom"));
         var minY = Math.Min(top.Y, bottom.Y);
         var maxY = Math.Max(top.Y, bottom.Y);
         if (includeThumbEnds)
         {
-            // The frozen top/bottom points are colour-probe anchors inside the
-            // thumb. Cropping there changes its measured height at the ends.
-            var padding = Math.Max(4, (int)Math.Ceiling(window.ClientScreenRect.Height * 16 / 1080d));
-            minY = Math.Max(window.ClientScreenRect.Top, minY - padding);
-            maxY = Math.Min(window.ClientScreenRect.Bottom - 1, maxY + padding);
+            // At 1080p the thumb reaches y=238, four pixels above y=242.
+            // The same grey arrows end at 229 and start at 874. Keep the
+            // rounded ends without admitting either arrow when the thumb fades.
+            var padding = Math.Max(2, (int)Math.Ceiling(client.Height * 8 / 1080d));
+            minY = Math.Max(client.Top, minY - padding);
+            maxY = Math.Min(client.Bottom - 1, maxY + padding);
         }
         return new Rectangle(top.X - 2, minY, 5, Math.Max(1, maxY - minY + 1));
     }
@@ -175,7 +188,9 @@ public sealed partial class ScanController
         int localTop,
         Color expected,
         int tolerance,
-        int maximumHeight)
+        int maximumHeight,
+        int minimumHeight = 3,
+        bool requireTopSupport = false)
     {
         if (maximumHeight <= 0)
         {
@@ -213,6 +228,7 @@ public sealed partial class ScanController
                 var minY = localY;
                 var maxY = localY;
                 var pixelCount = 0;
+                var topSupport = 0;
                 visited[startIndex] = true;
                 pending.Push((localX, localY));
 
@@ -220,6 +236,7 @@ public sealed partial class ScanController
                 {
                     var (x, y) = pending.Pop();
                     pixelCount++;
+                    if (y == 0) topSupport++;
                     minX = Math.Min(minX, x);
                     maxX = Math.Max(maxX, x);
                     minY = Math.Min(minY, y);
@@ -235,7 +252,8 @@ public sealed partial class ScanController
                 var width = maxX - minX + 1;
                 // Two columns of support, allowing a pixel per rounded corner;
                 // a thin border with one sideways spur is not a thumb.
-                if (height < 3 || height > maximumHeight || width < 2
+                if (height < minimumHeight || height > maximumHeight || width < 2
+                    || (requireTopSupport && minY == 0 && topSupport < 2)
                     || pixelCount < 2 * height - 4)
                 {
                     continue;

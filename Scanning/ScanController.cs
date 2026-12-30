@@ -98,7 +98,9 @@ public sealed partial class ScanController
         Exception? pendingException = null;
         Exception? ocrException = null;
         ScanSessionDiagnostics? sessionDiagnostics = null;
+        ScanWindowObservation? observedWindow = null;
         var drainingQueuedOcrAfterFailure = false;
+        ForegroundScanStop? escape = null;
 
         try
         {
@@ -115,6 +117,10 @@ public sealed partial class ScanController
                 window.BringToFront();
             }
 
+            // Record the restored client before geometry validation: a rejected
+            // layout also needs to identify the surface that failed.
+            observedWindow = ScanWindowObservation.From(window);
+            scanLog.Write(observedWindow.ProgressLine);
             // Inactive fullscreen clients can temporarily report 0x0. Validate
             // the restored content size before preflight can send game input.
             ppOcrGeometry?.EnsureCompatible(profile, window.ClientScreenRect.Size, window.IsCloud);
@@ -122,6 +128,14 @@ public sealed partial class ScanController
                 || profile.VisibleColumns != 9 || profile.VisibleRows != 4))
                 throw new InvalidDataException("mark_geometry_unsupported");
             window.BindCaptureContext();
+            await using var watch = ForegroundScanStop.Start(options.MarkPlan is not null,
+                window.IsTargetForeground, static () => GetAsyncKeyState(0x1B), linked);
+            escape = watch;
+            if (watch is not null)
+            {
+                window.ConfigureScanStopGuard(watch.CheckBeforeInput);
+                watch.CheckBeforeInput();
+            }
             window.ConfigureCaptureMode(options.CaptureMode, scanLog.Write);
 
             Report(progress, counters, $"窗口客户区：{window.ClientScreenRect.Width} x {window.ClientScreenRect.Height}，DPI：{window.Dpi}，坐标倍率：{window.CoordinateScale:F2}");
@@ -185,10 +199,8 @@ public sealed partial class ScanController
 
                 var shiftedVisualEnvironment = preflight.Anchor.TransformClass != VisualTransformClass.Neutral;
                 observedTotal = preflight.InventoryCount;
-                if (options.MarkPlan is { } requested && observedTotal != requested.WarehouseCount)
+                if (options.MarkPlan is { } requested && CheckMarkInventory(requested, observedTotal, outputDir) is { } receipt)
                 {
-                    var receipt = Path.Combine(outputDir, "disc-mark-result.json");
-                    await File.WriteAllTextAsync(receipt, requested.Receipt("changed").ToJsonString(), linked.Token);
                     return new ScanSessionResult { OutputDirectory = outputDir, ExportFile = receipt, Diagnostics = sessionDiagnostics };
                 }
                 if (options.FastOcrAssist && !ScanModeDefaults.AllowsTemplateAssist(window.IsCloud, shiftedVisualEnvironment))
@@ -299,7 +311,7 @@ public sealed partial class ScanController
                 var earlyStopDisposition = ScanEarlyStopPolicy.Resolve(
                     captureCompleted,
                     pendingException is not null,
-                    cancellationToken.IsCancellationRequested,
+                    cancellationToken.IsCancellationRequested || escape?.Requested == true,
                     !string.IsNullOrWhiteSpace(Volatile.Read(ref counters.StopReason)));
                 if (earlyStopDisposition == ScanEarlyStopDisposition.DrainQueuedOcr)
                 {
@@ -365,6 +377,11 @@ public sealed partial class ScanController
 
             linked.Cancel();
         }
+        catch (OperationCanceledException) when (escape?.Requested == true)
+        {
+            scanLog.Write("Scan canceled.");
+            Report(progress, counters, "扫描已停止。");
+        }
         catch (Exception ex)
         {
             pendingException ??= ex;
@@ -380,6 +397,15 @@ public sealed partial class ScanController
 
         if (options.MarkPlan is not null)
             throw pendingException ?? ocrException ?? new InvalidDataException("mark_interrupted");
+        // A stop can race a context failure (Esc also reaches the game), or
+        // arrive after the last capture while OCR is draining. Never stage it.
+        if (escape?.Requested == true)
+        {
+            DisposeQueuedCaptures(queue);
+            scanLog.WriteEvent("SCAN_TERMINAL",
+                $"visited={counters.Visited}, queued={counters.Queued}, completed={counters.Completed}, failed={counters.Failed}, partial=True, terminationCode=scan_escape, exportFile=");
+            throw new ForegroundScanStoppedException(outputDir, counters.Visited, counters.Queued, counters.Completed, counters.Failed);
+        }
         var ordered = results.OrderBy(x => x.Index).ToList();
         var terminationCode = Volatile.Read(ref counters.StopReason) ?? "";
         var partial = pendingException is not null
@@ -465,7 +491,7 @@ public sealed partial class ScanController
 
         if (pendingException is not null)
         {
-            pendingException = new ScanSessionDiagnosticException(pendingException, sessionDiagnostics, terminalSnapshot);
+            pendingException = new ScanSessionDiagnosticException(pendingException, sessionDiagnostics, terminalSnapshot, observedWindow);
 
             ExceptionDispatchInfo.Capture(pendingException).Throw();
         }
@@ -477,7 +503,7 @@ public sealed partial class ScanController
                 "OCR 识别进程失败",
                 "后台 OCR 工作线程发生异常。",
                 "请重新扫描；如果持续发生，请打开日志并提供诊断信息。",
-                innerException: ocrException), sessionDiagnostics, terminalSnapshot);
+                innerException: ocrException), sessionDiagnostics, terminalSnapshot, observedWindow);
         }
 
         Report(progress, counters, $"完成：输出 {ordered.Count} 条，失败 {counters.Failed} 条。");

@@ -104,6 +104,12 @@ public sealed partial class DriveDiscCleaner
                         subValueText = mergedValue;
                     }
 
+                    if (i == 10 && ((string.IsNullOrWhiteSpace(subValueText) && IsEnglishSetHeading(subStatText))
+                        || (string.IsNullOrWhiteSpace(subStatText) && IsEnglishSetHeading(subValueText))))
+                    {
+                        break;
+                    }
+
                     if (IsSetEffectText(subStatText) || IsSetEffectText(subValueText))
                     {
                         i = result.Count;

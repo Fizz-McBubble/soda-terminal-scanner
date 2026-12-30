@@ -7,6 +7,7 @@ internal static class InstallerFormTests
 {
     public static void Run(string outputRoot, Action<string, Action> test)
     {
+        test("shared setup keyboard and short desktop layout", InstallerViewportTests.Run);
         var root = Path.Combine(outputRoot, "first-run-decisions");
         Directory.CreateDirectory(root);
         test("first run accepts missing and empty roots", () =>

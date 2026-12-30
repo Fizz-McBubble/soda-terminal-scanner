@@ -36,7 +36,7 @@ internal static partial class Program
                 await JsonAsync(context.Response, 409, new JsonObject { ["error"] = "scanner_busy" }, token);
                 return;
             }
-            StartDirectFork(0, marks);
+            StartDirectFork(request.Headers["X-Soda-Scanner-Token"]!, 0, marks);
             await NodeAsync(context.Response, 202, Snapshot(), token);
         }
 

@@ -22,6 +22,7 @@
     <Compile Remove="WebSocket\**\*.cs" />
     <Compile Remove="Installer\**\*.cs" />
     <Compile Remove="OcrCli\**\*.cs" />
+    <Compile Remove="shared\**\*.cs" />
     <None Remove="Launcher\**\*" />
     <None Remove="Tests\**\*" />
     <None Include="Data\**\*.*" CopyToOutputDirectory="PreserveNewest" />

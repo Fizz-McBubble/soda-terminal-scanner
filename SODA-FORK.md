@@ -5,6 +5,12 @@
 - Commit: `ff90891140016d3f1b738d73cb6cd9b291e17cec`
 - License: MIT; see `LICENSE`.
 
+## Screen Scan 1.5.3
+
+Runtime RC8.51 pairs scanner r61 with Helper 2.5.6. The scanner checks window identity, header placement, scrollbar position and English stat labels. Esc stops an active scan while the game is in the foreground. The Helper allows time to collect results and review images before it exits. Setup recognizes 1.5.1 and 1.5.2 for recovery and supports keyboard scrolling in long installation details.
+
+`Launcher/Resources/scanFeedback.contract.json` contains the contract embedded in the Helper. `Launcher/scanFeedback.contract.json` mirrors it. The two files use LF line endings to preserve the embedded bytes on Windows. The Helper links its lifecycle implementation from `shared/LoopbackLifetime.cs`. The installer uses `shared/InstallerControls.cs`.
+
 ## Screen Scan 1.5.1
 
 Scanner r59 compares the starting row and adjacent frames through hover release. Runtime RC8.48 keeps the existing Helper 2.5.5 and PP-OCRv6 files. The installer recognizes 1.5.0 for upgrade and recovery. Live game verification remains pending.

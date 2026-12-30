@@ -34,6 +34,21 @@ public sealed partial class ScanController
         }
     }
 
+    private static void SaveMarkReceipt(string receipt, JsonObject summary, string? issue)
+    {
+        if (issue is not null) summary["issue"] = issue;
+        File.WriteAllText(receipt + ".tmp", summary.ToJsonString());
+        File.Move(receipt + ".tmp", receipt, true);
+    }
+
+    internal static string? CheckMarkInventory(DiscMarkPlan plan, int? observed, string directory)
+    {
+        if (observed == plan.WarehouseCount) return null;
+        var receipt = Path.Combine(directory, "disc-mark-result.json");
+        SaveMarkReceipt(receipt, plan.Receipt("changed"), observed.HasValue ? "inventory_changed" : "incomplete");
+        return receipt;
+    }
+
     // The first position stays bound through OCR and marking. Only physical scrolls
     // advance it. The browser cannot provide pixel coordinates or input commands.
     private async Task SupplementGameMarksAsync(DiscMarkPlan plan, GameWindow window, ScanProfile profile,
@@ -44,14 +59,8 @@ public sealed partial class ScanController
         var stop = Path.GetFullPath(Path.Combine(directory, "..", "disc-mark-stop"));
         var progress = new DiscMarkProgress(plan);
         var top = 1;
-        void Save(string phase, string? issue = null)
-        {
-            var summary = progress.Receipt(phase, top);
-            if (issue is not null) summary["issue"] = issue;
-            var body = summary.ToJsonString();
-            File.WriteAllText(receipt + ".tmp", body);
-            File.Move(receipt + ".tmp", receipt, true);
-        }
+        void Save(string phase, string? issue = null) =>
+            SaveMarkReceipt(receipt, progress.Receipt(phase, top), issue);
 
         void Guard()
         {

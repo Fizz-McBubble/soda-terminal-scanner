@@ -6,8 +6,8 @@
   },
   {
     "path": "helper\\ZZZ-Scanner-Helper.exe",
-    "size": 8475136,
-    "sha256": "10db50d2ddff4755022ddf294ef1a1ab1b01c06fbad2dea47c7f95dbc861fc29"
+    "size": 8518656,
+    "sha256": "482a07de315aa5d2781c52380a7e1c8c724f37248a0bc479ae551c4631a2d98b"
   },
   {
     "path": "LICENSE-ZZZ-Scanner.Next-MIT.txt",
@@ -51,8 +51,8 @@
   },
   {
     "path": "native\\ZZZ-Scanner.Next.Soda.exe",
-    "size": 72687081,
-    "sha256": "4b034e3c9ec011a42ec93798b36871c71daf9272cc993636025ddadd3607f7eb"
+    "size": 72694570,
+    "sha256": "f8f96d63573c31076d3a615586588286636042d5123cba9397c6b0151290e9d8"
   },
   {
     "path": "notices\\DotNet-8-LICENSE.txt",
@@ -202,6 +202,6 @@
   {
     "path": "scanner-runtime.json",
     "size": 7776,
-    "sha256": "ea85d1bc060691fbca5ee2df5acdd309c9606c17847f54ed3cc350fb748b309f"
+    "sha256": "f79231af85cda7bf1c74a5fcf882166ee891dcb4d559b9bb766303e12ce9b211"
   }
 ]

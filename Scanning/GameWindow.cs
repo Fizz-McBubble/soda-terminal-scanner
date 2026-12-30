@@ -10,6 +10,7 @@ public sealed class GameWindow : IDisposable
     private readonly GameWindowTarget _target;
     private readonly CaptureSourceCoordinator _captureSource = new(new GdiCaptureSource());
     private Action? _inputGuard;
+    private Action? _scanStopGuard;
     private Action? _traversalPositionGuard;
     private bool _captureContextBound;
     private Rectangle _clientScreenRect;
@@ -35,6 +36,7 @@ public sealed class GameWindow : IDisposable
     public string ActiveFrameBackend => _captureSource.FrameBackendName;
     public string ProcessName { get; }
     public bool IsCloud { get; }
+    internal string WindowMode => GameWindowMode.Read(_target);
     internal Point? LastSelectionClick { get; private set; }
     internal Point? LastPointerPosition { get; private set; }
 
@@ -64,16 +66,37 @@ public sealed class GameWindow : IDisposable
 
     public void BringToFront()
     {
+        if (!GameWindowDiscovery.IsCurrent(_target, requireUniqueRenderer: true))
+            throw new ScannerFailureException("game_window_not_visible", "游戏窗口已变化",
+                "原游戏画面已关闭或切换，已停止扫描。", "请重新打开驱动仓库后再扫描。");
+        var restoring = NativeMethods.IsIconic(_handle);
         if (!NativeMethods.TryActivateForegroundWindow(_handle))
         {
-            throw new InvalidOperationException("game_foreground_handoff_failed");
+            throw new ScannerFailureException("game_window_not_foreground", "游戏未切到前台",
+                "已找到游戏，但未能切到前台。本次未点击或滚动。",
+                "请先打开驱动仓库并保持游戏窗口可见，再重新扫描。",
+                !restoring && GameWindowDiscovery.IsCurrent(_target, requireUniqueRenderer: true)
+                    ? ScanWindowObservation.From(this).Fields : null);
         }
 
-        var metrics = GetClientMetrics(_contentHandle);
-        _clientScreenRect = metrics.ScreenRect;
-        _coordinateScale = metrics.Scale;
-        Dpi = NativeMethods.TryGetDpiForWindow(_handle);
+        // A minimized cloud game can regain focus before its render child
+        // has a non-empty client. Wait only for that same bound renderer.
+        var restored = ReadCaptureContext(requireUniqueRenderer: true);
+        for (var attempt = 0; AwaitingRestoredClient(restoring, attempt, restored); attempt++)
+        {
+            Thread.Sleep(25);
+            restored = ReadCaptureContext(requireUniqueRenderer: true);
+        }
+        if (!restored.Visible || !restored.Foreground || restored.Client.Width <= 0 || restored.Client.Height <= 0)
+            WindowCaptureContextPolicy.EnsureCurrent(_clientScreenRect, Dpi, restored);
+        _clientScreenRect = restored.Client;
+        Dpi = restored.Dpi;
+        EnsureCaptureContextCurrent(requireUniqueRenderer: true);
     }
+
+    internal static bool AwaitingRestoredClient(bool restoring, int attempt, WindowCaptureContext observed) =>
+        restoring && attempt < 20 && observed.Visible && observed.Foreground &&
+        (observed.Client.Width <= 0 || observed.Client.Height <= 0);
 
     public void ConfigureCaptureMode(CaptureMode mode, Action<string>? log = null)
     {
@@ -123,8 +146,9 @@ public sealed class GameWindow : IDisposable
         LastSelectionClick = LastPointerPosition;
     }
 
-    private static void SendLeftClick(int durationMs)
+    private void SendLeftClick(int durationMs)
     {
+        EnsureInputTarget();
         NativeMethods.mouse_event(NativeMethods.MouseEventLeftDown, 0, 0, 0, UIntPtr.Zero);
         if (durationMs > 0)
         {
@@ -138,6 +162,7 @@ public sealed class GameWindow : IDisposable
     {
         EnsureInputAllowed();
         LastSelectionClick = null;
+        EnsureInputTarget();
         NativeMethods.mouse_event(NativeMethods.MouseEventWheel, 0, 0, delta, UIntPtr.Zero);
     }
 
@@ -146,13 +171,13 @@ public sealed class GameWindow : IDisposable
         EnsureInputAllowed();
         LastSelectionClick = null;
         SetPointerPosition(start);
+        EnsureInputTarget();
         NativeMethods.mouse_event(NativeMethods.MouseEventLeftDown, 0, 0, 0, UIntPtr.Zero);
         try
         {
             var steps = Math.Max(4, durationMs / 16);
             for (var i = 1; i <= steps; i++)
             {
-                EnsureCaptureContextCurrent();
                 var x = start.X + (end.X - start.X) * i / steps;
                 var y = start.Y + (end.Y - start.Y) * i / steps;
                 SetPointerPosition(new Point(x, y));
@@ -167,7 +192,6 @@ public sealed class GameWindow : IDisposable
 
     public void MoveCursor(Point point)
     {
-        EnsureCaptureContextCurrent();
         SetPointerPosition(point);
     }
 
@@ -175,6 +199,7 @@ public sealed class GameWindow : IDisposable
     {
         // Track only this scan's own input, without sampling another app's pointer.
         LastPointerPosition = null;
+        EnsureInputTarget();
         if (!NativeMethods.SetCursorPos(point.X, point.Y))
         {
             throw new ScannerFailureException(
@@ -223,18 +248,22 @@ public sealed class GameWindow : IDisposable
 
     internal void ConfigureTraversalPositionGuard(Action? guard) => _traversalPositionGuard = guard;
 
+    internal void ConfigureScanStopGuard(Action guard) => _scanStopGuard = guard;
+
+    internal bool IsTargetForeground() => GameWindowDiscovery.IsForeground(_target);
+
     internal bool IsCaptureContextCurrent() =>
         WindowCaptureContextPolicy.Failure(_clientScreenRect, Dpi, ReadCaptureContext()) is null;
 
     internal void BindCaptureContext()
     {
-        EnsureCaptureContextCurrent();
+        EnsureCaptureContextCurrent(requireUniqueRenderer: true);
         _captureContextBound = true;
     }
 
-    private WindowCaptureContext ReadCaptureContext()
+    private WindowCaptureContext ReadCaptureContext(bool requireUniqueRenderer = false)
     {
-        var visible = GameWindowDiscovery.IsCurrent(_target)
+        var visible = GameWindowDiscovery.IsCurrent(_target, requireUniqueRenderer)
             && NativeMethods.IsWindowVisible(_handle) && !NativeMethods.IsIconic(_handle)
             && NativeMethods.IsWindowVisible(_contentHandle);
         if (!visible) return new(Rectangle.Empty, Dpi, false, false);
@@ -249,8 +278,8 @@ public sealed class GameWindow : IDisposable
         }
     }
 
-    private void EnsureCaptureContextCurrent() =>
-        WindowCaptureContextPolicy.EnsureCurrent(_clientScreenRect, Dpi, ReadCaptureContext());
+    private void EnsureCaptureContextCurrent(bool requireUniqueRenderer = false) =>
+        WindowCaptureContextPolicy.EnsureCurrent(_clientScreenRect, Dpi, ReadCaptureContext(requireUniqueRenderer));
 
     private void VerifyBoundCaptureContext()
     {
@@ -261,12 +290,18 @@ public sealed class GameWindow : IDisposable
 
     private void EnsureInputAllowed()
     {
+        _scanStopGuard?.Invoke();
         EnsureCaptureContextCurrent();
         _inputGuard?.Invoke();
         VerifyTraversalPosition();
-        // Guards can wait for fresh visual evidence. Recheck immediately before
-        // sending input rather than trusting the state from before that wait.
-        EnsureCaptureContextCurrent();
+    }
+
+    // A visual guard, pointer movement or the game itself may change focus.
+    // Recheck the original root and sole renderer at each actual input site.
+    private void EnsureInputTarget()
+    {
+        EnsureCaptureContextCurrent(requireUniqueRenderer: true);
+        _scanStopGuard?.Invoke();
     }
 
     internal static Point MapToScreenPoint(

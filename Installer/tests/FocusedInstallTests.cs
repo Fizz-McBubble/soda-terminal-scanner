@@ -21,7 +21,7 @@ internal static class FocusedInstallTests
         void Check(bool value, string name) { if (!value) throw new Exception(name); checks.Add(name); }
         try
         {
-            foreach (var version in new[] { "1.2.3", "1.2.4", "1.2.5", "1.2.6", "1.2.7", "1.2.8", "1.2.9", "1.4.7", "1.4.8", "1.4.9", "1.5.0", ScannerConstants.DisplayVersion })
+            foreach (var version in new[] { "1.2.3", "1.2.4", "1.2.5", "1.2.6", "1.2.7", "1.2.8", "1.2.9", "1.4.7", "1.4.8", "1.4.9", "1.5.0", "1.5.1", "1.5.2", ScannerConstants.DisplayVersion })
             {
                 var registered = ProductIdentity(root, version);
                 Check(RegistrationIdentity.UninstallOwned(registered, root), version + "_registration_owned");
@@ -39,6 +39,8 @@ internal static class FocusedInstallTests
                 (LegacyRuntimeCatalog.Published148Version, "1.4.8"),
                 (LegacyRuntimeCatalog.Candidate149Version, "1.4.9"),
                 (LegacyRuntimeCatalog.Published150Version, "1.5.0"),
+                (LegacyRuntimeCatalog.Published151Version, "1.5.1"),
+                (LegacyRuntimeCatalog.Candidate152Version, "1.5.2"),
                 (ScannerConstants.LockedRuntimeVersion, ScannerConstants.DisplayVersion)
             })
             {
@@ -46,7 +48,7 @@ internal static class FocusedInstallTests
                 Check(InstallerStartup.InstalledVersion(root, null) == pair.Item2, pair.Item2 + "_unregistered_pointer_identity");
                 Check((pair.Item2 == ScannerConstants.DisplayVersion) == (pair.Item1 == ScannerConstants.LockedRuntimeVersion), pair.Item2 + "_upgrade_vs_current_repair");
             }
-            foreach (var version in new[] { "1.4.7", "1.4.8", "1.4.9", "1.5.0" })
+            foreach (var version in new[] { "1.4.7", "1.4.8", "1.4.9", "1.5.0", "1.5.1", "1.5.2" })
                 Check(LegacyRuntimeCatalog.KnownStubs.Count(s => s.Version == version &&
                     s.Size > 0 && s.Sha256.Length == 64) == 1, version + "_uninstaller_recognized");
             var old = LegacyRuntimeCatalog.AllPackages.Single(p => p.Version == LegacyRuntimeCatalog.Published148Version);
@@ -57,6 +59,14 @@ internal static class FocusedInstallTests
             Check(published.AssetSha256 == "2d144d7b30541a8817c7e4024475002dbe24f76846bc79c588e246f5a62ff4be" &&
                 published.Files.Count == 41 && published.Files.Any(f => f.Path == ScannerConstants.HelperExecutableRelative),
                 "published150_runtime_preserved");
+            var previous = LegacyRuntimeCatalog.AllPackages.Single(p => p.Version == LegacyRuntimeCatalog.Published151Version);
+            Check(previous.AssetSha256 == "7fd20f69835029381a283523f082b32f99b56efb3fa2cb67c05215f53cc77194" &&
+                previous.Files.Count == 41 && previous.Files.Any(f => f.Path == ScannerConstants.HelperExecutableRelative),
+                "published151_runtime_preserved");
+            var candidate = LegacyRuntimeCatalog.AllPackages.Single(p => p.Version == LegacyRuntimeCatalog.Candidate152Version);
+            Check(candidate.AssetSha256 == "103502e59a8063a5411684b885ac2c57768561592315c6c1c4befb3b70e68326" &&
+                candidate.Files.Count == 41 && candidate.Files.Any(f => f.Path == ScannerConstants.HelperExecutableRelative),
+                "candidate152_runtime_preserved");
             Check(LegacyRuntimeCatalog.Published123Files.Any(f => f.Path == ScannerConstants.HelperExecutableRelative) &&
                   LegacyRuntimeCatalog.Published124Files.Any(f => f.Path == ScannerConstants.HelperExecutableRelative), "123_and_delivered124_helper_catalogs_embedded");
             Check(LegacyRuntimeCatalog.KnownStubs.Any(s => s.Version == "1.2.3") && LegacyRuntimeCatalog.KnownStubs.Any(s => s.Version == "1.2.4"), "123_and_delivered124_stubs_remain_known");
